@@ -119,7 +119,7 @@
     const focusLine = el("p", { class: "focus" }); focusLine.hidden = true;
     const quiz = el("div");
     const choices = el("div", { class: "choices" });
-    const result = el("div", { class: "feedback" }); result.hidden = true;
+    const result = el("div", { class: "feedback result" }); result.hidden = true;
     const next = el("button", { type: "button", class: "btn" }, "Next →"); next.hidden = true;
     next.onclick = () => show();
     const autoCb = el("input", { type: "checkbox", id: cfg.id + "-auto" });
@@ -266,17 +266,19 @@
       if (store.autoSpeak) Speech.say(cfg.sayAfter(it));
 
       if (ok && store.skipRight) { setTimeout(show, 650); return; }
-      const verdict = el("div", { class: "verdict " + (ok ? "ok" : "no") },
-        el("h2", { text: ok ? "Richtig!" : "Not quite" }),
-        ok ? el("p", null, cfg.answerNode(it))
-           : el("p", null, "You picked ", el("span", { class: "picked", text: cfg.choiceText(v) }), ". It's ", cfg.answerNode(it), "."));
-      result.replaceChildren(verdict, ...cfg.explain(it, v, ok));
+      const verdict = el("p", { class: "verdict " + (ok ? "ok" : "no") },
+        el("strong", { text: ok ? "✓ Richtig!" : "✗ Not quite" }),
+        ok ? null : el("span", null, " · you picked ", el("span", { class: "picked", text: cfg.choiceText(v) })));
+      const { why, more } = cfg.explain(it, v, ok);
+      const nodes = [verdict, why];
+      if (more.length) nodes.push(el("details", { class: "more" }, el("summary", { text: cfg.moreLabel || "More: examples and the full rule" }), ...more));
+      result.replaceChildren(...nodes);
       result.hidden = false;
       next.hidden = false;
       next.focus({ preventScroll: true });
       if (window.matchMedia("(max-width: 640px)").matches) {
         const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        verdict.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+        result.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
       }
     }
 
@@ -384,35 +386,39 @@
     return row;
   }
 
-  function articleBreakdown(w) {
-    const parts = parseParts(w.p);
-    const box = el("div", { class: "panel" }, el("h3", { text: "Word parts" }));
-    if (!parts.length) {
-      box.append(el("div", { class: "parts" }, el("div", { class: "part" }, el("span", { class: "t", text: w.w }), el("span", { class: "k", text: "one piece" }))),
-        el("p", { class: "solo", text: "This word has no ending, prefix or compound to give a clue. It's one root word." }));
-      return box;
-    }
-    parts.forEach((p) => { if (p.type === "link") p.meaning = "just glue"; });
-    box.append(partsRow(parts, w.a, w.a));
+  const firstSentence = (t) => (t.match(/^.*?[.!?](?=\s|$)/) || [t])[0];
+  // The compact "why" box shown under every answer.
+  function whyBox(partsNode, rule, line, note) {
+    const box = el("div", { class: "panel why" });
+    if (partsNode) box.append(partsNode);
+    const head = el("p", { class: "why-rule" }, el("strong", { text: rule.title }));
+    if (rule.sure) head.append(el("span", { class: "pill", text: rule.sure }));
+    box.append(head);
+    if (line) box.append(el("p", { class: "why-line" }, line));
+    if (note) box.append(el("p", { class: "note" }, el("strong", { text: "Watch out: " }), note));
     return box;
   }
 
-  function articleRulePanel(w) {
+  function articleParts(w) {
+    const parts = parseParts(w.p);
+    if (!parts.length) return el("div", { class: "parts" }, el("div", { class: "part" }, el("span", { class: "t", text: w.w }), el("span", { class: "k", text: "one piece" }), el("span", { class: "m", text: "no clue in the word" })));
+    parts.forEach((p) => { if (p.type === "link") p.meaning = "just glue"; });
+    return partsRow(parts, w.a, w.a);
+  }
+
+  function articleWhy(w) {
     const rule = RULES[w.r] || RULES.none;
-    const box = el("div", { class: "panel" }, el("h3", { text: "Which rule?" }));
-    const head = el("div", { class: "rule-head" }, el("p", { class: "rule-name" }, rule.title));
-    if (rule.sure) head.append(el("span", { class: "pill", text: rule.sure }));
-    box.append(head);
-    if (w.r === "compound") {
-      const h = parseParts(w.p).find((p) => p.type === "head");
-      if (h) box.append(el("p", { class: "rule-text" }, "The last word is ", el("strong", null, art(w.a, w.a), " " + cap(h.text)), ", so it's ", el("strong", null, withArt(w)), ". The words in front don't matter."));
-      box.append(el("p", { class: "rule-text hint", text: rule.text }));
-    } else box.append(el("p", { class: "rule-text", text: rule.text }));
-    if (w.note) box.append(el("p", { class: "note" }, el("strong", { text: "Watch out: " }), w.note));
-    if (w.r === "none") box.append(el("p", { class: "rule-text hint" }, "Tip: say it out loud with the article three times (", el("strong", null, withArt(w)), ") and picture it in ", { der: "blue", die: "red", das: "green" }[w.a], "."));
+    let line;
+    const h = w.r === "compound" ? parseParts(w.p).find((p) => p.type === "head") : null;
+    if (h) line = ["Last word: ", el("strong", null, art(w.a, w.a), " " + cap(h.text)), ", so ", el("strong", null, withArt(w)), "."];
+    else if (w.r === "none") line = ["Learn it as one unit, out loud: ", el("strong", null, withArt(w)), "."];
+    else line = firstSentence(rule.text);
+    const more = [];
+    if (w.r === "none") more.push(el("p", { class: "rule-text" }, "Tip: say it three times with the article and picture it in ", { der: "blue", die: "red", das: "green" }[w.a], "."));
+    else more.push(el("p", { class: "rule-text", text: rule.text }));
     const ex = words().filter((o) => o.r === w.r && o.w !== w.w && (RULES[w.r].a ? true : o.a === w.a)).slice(0, 5);
-    if (ex.length && w.r !== "none") box.append(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }), ex.map((o) => el("li", null, withArt(o)))));
-    return box;
+    if (ex.length && w.r !== "none") more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }), ex.map((o) => el("li", null, withArt(o)))));
+    return { why: whyBox(articleParts(w), rule, line, w.note), more };
   }
 
   const articles = Trainer({
@@ -433,7 +439,7 @@
     sayAfter: (w) => w.a + " " + w.w,
     answerNode: (w) => el("span", null, el("strong", null, withArt(w)), " (" + w.en + ")"),
     choiceText: (v) => v,
-    explain: (w) => [articleBreakdown(w), articleRulePanel(w)],
+    explain: (w) => articleWhy(w),
     itemLabel: (w) => withArt(w)
   });
 
@@ -487,36 +493,30 @@
     return n;
   }
 
-  function pluralBreakdown(w) {
-    const box = el("div", { class: "panel" }, el("h3", { text: "Singular → plural" }));
+  function pluralPartsNode(w) {
     const { stem, um, ending, replaced } = pluralParts(w.w, w.pl);
     const parts = [];
     if (um >= 0) parts.push({ display: stem, type: "stem", label: "stem + umlaut", meaning: UML[stem[um]] + " → " + stem[um], key: true });
     else parts.push({ display: stem, type: "stem", label: "stem" });
     if (ending) parts.push({ display: "-" + ending, type: "suffix", label: "plural ending", meaning: replaced ? "replaces -" + replaced : (ending === "se" ? "s doubles, then -e" : ""), key: true });
     else if (um < 0) parts.push({ display: "–", type: "suffix", label: "no ending", meaning: "nothing added", key: true });
-    box.append(el("div", { class: "sg-pl" },
-      el("span", { class: "sg" }, withArt(w)), el("span", { class: "arrow", "aria-hidden": "true", text: "→" }),
-      el("span", { class: "sg" }, art("die", "die"), " ", pluralWordNode(w))));
-    box.append(partsRow(parts, "acc"));
-    box.append(el("p", { class: "solo", text: "In the plural the article is always die, whatever the singular was." }));
-    return box;
+    return partsRow(parts, "acc");
   }
 
-  function pluralRulePanel(w) {
+  function pluralWhy(w) {
     const rule = PLURAL_RULES[w.pr];
-    const box = el("div", { class: "panel" }, el("h3", { text: "Which rule?" }));
-    box.append(el("div", { class: "rule-head" }, el("p", { class: "rule-name", text: rule.title }), rule.sure ? el("span", { class: "pill", text: rule.sure }) : null));
-    box.append(el("p", { class: "rule-text", text: rule.text }));
+    const more = [
+      el("div", { class: "sg-pl" }, el("span", null, withArt(w)), el("span", { class: "arrow", "aria-hidden": "true", text: "→" }), el("span", null, art("die", "die"), " ", pluralWordNode(w))),
+      el("p", { class: "rule-text", text: rule.text })];
     if (w.r === "compound") {
       const h = parseParts(w.p).find((p) => p.type === "head");
-      if (h) box.append(el("p", { class: "rule-text" }, "Compound word: the plural follows the last word, ", el("strong", { text: cap(h.text) }), "."));
+      if (h) more.push(el("p", { class: "rule-text" }, "Compound word: the plural follows the last word, ", el("strong", { text: cap(h.text) }), "."));
     }
-    if (w.pnote) box.append(el("p", { class: "note" }, el("strong", { text: "Watch out: " }), w.pnote));
+    more.push(el("p", { class: "solo", text: "In the plural the article is always die, whatever the singular was." }));
     const ex = pluralItems().filter((o) => o.pr === w.pr && o.w !== w.w && o.r !== "compound").slice(0, 4);
-    if (ex.length) box.append(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }),
+    if (ex.length) more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }),
       ex.map((o) => el("li", null, art(o.a, o.a), " " + o.w + " → ", art("die", "die"), " " + o.pl))));
-    return box;
+    return { why: whyBox(pluralPartsNode(w), rule, firstSentence(rule.text), w.pnote), more };
   }
 
   const plurals = Trainer({
@@ -538,7 +538,7 @@
     sayAfter: (w) => "die " + w.pl,
     answerNode: (w) => el("strong", null, art("die", "die"), " " + w.pl + " (" + PL_LABEL[w.cls] + ")"),
     choiceText: (v) => PL_LABEL[v],
-    explain: (w) => [pluralBreakdown(w), pluralRulePanel(w)],
+    explain: (w) => pluralWhy(w),
     itemLabel: (w) => el("span", null, art(w.a, w.a), " " + w.w + " → die " + w.pl)
   });
 
@@ -601,31 +601,21 @@
     return "";
   }
 
-  function verbBreakdown(it) {
+  function verbPartsNode(it) {
     const slot = PERSONS[it.p].slot;
-    const box = el("div", { class: "panel" }, el("h3", { text: "Word parts" }));
-    const parts = formParts(it.v, slot).map((p) => Object.assign({}, p, {
+    return partsRow(formParts(it.v, slot).map((p) => Object.assign({}, p, {
       display: p.type === "suffix" ? "-" + p.text : p.text,
       label: p.label || (p.type === "stem" ? "stem" : p.type === "suffix" ? "ending" : p.type),
       meaning: p.meaning || (p.type === "stem" && it.v.type !== "sein" ? it.v.inf + " minus -en" : "")
-    }));
-    box.append(partsRow(parts, "acc"));
-    return box;
+    })), "acc");
   }
 
-  function verbRulePanel(it) {
-    const slot = PERSONS[it.p].slot, r = verbRule(it), rule = VERB_RULES[r];
-    const box = el("div", { class: "panel" }, el("h3", { text: "Which rule?" }));
-    box.append(el("p", { class: "rule-name", text: rule.title }), el("p", { class: "rule-text", text: rule.text }));
-    const tip = personTip(it);
-    if (tip) box.append(el("p", { class: "note" }, el("strong", { text: "Watch out: " }), tip));
+  function verbWhy(it) {
+    const slot = PERSONS[it.p].slot, rule = VERB_RULES[verbRule(it)];
     const table = el("table", { class: "vtable" }, el("caption", { text: it.v.inf + " (" + it.v.en + ")" }));
-    for (const s of SLOTS) {
-      const tr = el("tr", s === slot ? { class: "cur" } : null, el("th", { text: SLOT_LABEL[s] }), el("td", null, formNode(it.v, s)));
-      table.append(tr);
-    }
-    box.append(el("div", { class: "table-wrap" }, table));
-    return box;
+    for (const s of SLOTS) table.append(el("tr", s === slot ? { class: "cur" } : null, el("th", { text: SLOT_LABEL[s] }), el("td", null, formNode(it.v, s))));
+    const more = [el("div", { class: "table-wrap" }, table), el("p", { class: "rule-text", text: rule.text })];
+    return { why: whyBox(verbPartsNode(it), rule, firstSentence(rule.text), personTip(it)), more };
   }
 
   const verbs = Trainer({
@@ -650,7 +640,8 @@
     sayAfter: (it) => PERSONS[it.p].p + " " + formOf(it.v, PERSONS[it.p].slot),
     answerNode: (it) => el("strong", { text: PERSONS[it.p].p + " " + formOf(it.v, PERSONS[it.p].slot) }),
     choiceText: (v) => v,
-    explain: (it) => [verbBreakdown(it), verbRulePanel(it)],
+    explain: (it) => verbWhy(it),
+    moreLabel: "More: the whole verb table",
     itemLabel: (it) => el("span", { text: PERSONS[it.p].p + " " + formOf(it.v, PERSONS[it.p].slot) + " (" + PERSONS[it.p].en + ")" })
   });
 

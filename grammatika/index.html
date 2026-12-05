@@ -6,7 +6,7 @@
 <body>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Der Die Das Coach</title>
+<title>Grammatika</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -253,6 +253,28 @@ nav a { white-space: nowrap; }
   .choice.plain { font-size: 1.05rem; }
 }
 
+
+.brand small { white-space: nowrap; }
+/* compact answer feedback */
+.result { gap: 10px; }
+.verdict { margin: 0; color: var(--muted); }
+.verdict strong { font-family: var(--display); font-size: 1.2rem; font-weight: 800; }
+.verdict.ok strong { color: var(--good); } .verdict.no strong { color: var(--bad); }
+.why { gap: 10px; padding: 12px 14px; }
+.why-rule { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-family: var(--display); font-size: 1.08rem; }
+.why-line { margin: 0; font-size: .95rem; }
+.why .note { padding: 8px 10px; font-size: .9rem; }
+details.more { display: flex; flex-direction: column; gap: 10px; }
+details.more > summary { cursor: pointer; color: var(--muted); font-weight: 700; font-size: .9rem; padding: 4px 2px; list-style-position: inside; }
+details.more[open] > summary { margin-bottom: 8px; }
+details.more > * + * { margin-top: 10px; }
+.more .rule-text { margin: 0; }
+@media (max-width: 640px) {
+  .result { scroll-margin-bottom: 96px; scroll-margin-top: 12px; }
+  .why .part { padding: 6px 10px 7px; }
+  .why .part .m { font-size: .75rem; }
+}
+
 /* ---- phones and touch ---- */
 button, a, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .level select { font-size: 16px; } /* 16px stops iPhones zooming in on tap */
@@ -294,7 +316,7 @@ header > .brand { min-width: 0; }
 
 <div class="wrap">
   <header>
-    <div class="brand"><span class="c-der">der</span><span class="c-die">die</span><span class="c-das">das</span> <small>coach</small></div>
+    <div class="brand">Grammatika <small><span class="c-der">der</span> <span class="c-die">die</span> <span class="c-das">das</span></small></div>
     <label class="level" for="level"><span class="lvl-txt">Level</span>
       <select id="level"></select>
     </label>
