@@ -39,18 +39,30 @@
   // 2nd choice: Claude's voice, only when the app runs inside claude.ai.
   const Speech = (function () {
     const synth = window.speechSynthesis || null;
-    let voice = null, tts = null, blocked = false, speaking = false;
+    const ua = navigator.userAgent || "";
+    const platform = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios"
+      : /Android/.test(ua) ? "android" : "desktop";
+    let voice = null, tts = null, blocked = false, speaking = false, failed = false, worked = false;
+    let current = null, watchdog = 0;
     const listeners = [];
     const changed = () => listeners.forEach((f) => f());
     const setSpeaking = (v) => { speaking = v; changed(); };
+
     function pick() {
       if (!synth) return;
-      const score = (v) => (/natural|online|neural/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (/de[-_]DE/i.test(v.lang) ? 1 : 0);
-      const de = synth.getVoices().filter((v) => /^de([-_]|$)/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+      let vs = [];
+      try { vs = synth.getVoices() || []; } catch (e) { /* ignore */ }
+      const score = (v) => (/natural|online|neural|premium|enhanced/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (/de[-_]DE/i.test(v.lang) ? 1 : 0);
+      const de = vs.filter((v) => /^de([-_]|$)/i.test(v.lang)).sort((x, y) => score(y) - score(x));
       voice = de[0] || null;
       changed();
     }
-    if (synth) { pick(); if (synth.addEventListener) synth.addEventListener("voiceschanged", pick); }
+    if (synth) {
+      pick();
+      // Phones often load their voice list a moment after the page.
+      try { synth.addEventListener("voiceschanged", pick); } catch (e) { synth.onvoiceschanged = pick; }
+      setTimeout(pick, 1000); setTimeout(pick, 3000);
+    }
     if (window.claude && typeof window.claude.use === "function") {
       window.claude.use("tts").then((t) => {
         if (!t) return;
@@ -62,22 +74,49 @@
         changed();
       }).catch(() => {});
     }
+
+    function speakBrowser(text) {
+      if (!voice) pick();
+      // Only cancel when something is playing: cancel() immediately followed by
+      // speak() makes Chrome on Android silently drop the new speech.
+      if (synth.speaking || synth.pending) synth.cancel();
+      try { synth.resume(); } catch (e) { /* ignore */ }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = voice ? voice.lang : "de-DE";   // no German voice listed: ask for German anyway
+      u.rate = 0.9;
+      if (voice) { try { u.voice = voice; } catch (e) { /* keep the language, let the browser choose */ } }
+      u.onstart = () => { clearTimeout(watchdog); failed = false; worked = true; setSpeaking(true); };
+      u.onend = () => { clearTimeout(watchdog); setSpeaking(false); };
+      u.onerror = (e) => {
+        clearTimeout(watchdog); setSpeaking(false);
+        if (e && (e.error === "interrupted" || e.error === "canceled")) return;
+        failed = true; changed();
+      };
+      current = u; // keep a reference: some browsers cut off speech whose utterance gets garbage-collected
+      synth.speak(u);
+      clearTimeout(watchdog);
+      // If nothing has started after a few seconds, show the help text.
+      watchdog = setTimeout(() => { if (!speaking && current === u) { failed = true; changed(); } }, 3000);
+    }
+
+    const HELP = {
+      ios: "No sound? Flip the silent switch on the side of your iPhone off (browser speech is muted in silent mode) and turn the volume up. For a better German voice: Settings → Accessibility → Spoken Content → Voices → German.",
+      android: "No sound? Turn the media volume up. Still nothing: open Settings, search for \"Text-to-speech\", choose Speech Services by Google, then Install voice data → Deutsch (Deutschland).",
+      desktop: "No sound? Open the app in Chrome or Edge, or add German speech in Windows (Settings → Time & language → Speech → Add voices → Deutsch)."
+    };
+
     return {
-      ready: () => !blocked && (!!voice || !!tts),
+      // Show the Listen button whenever the browser can speak at all.
+      ready: () => !blocked && (!!synth || !!tts),
+      hasGerman: () => !!voice || !!tts || worked,  // worked = speech has actually played here
+      failed: () => failed,
+      help: () => HELP[platform],
       speaking: () => speaking,
       onChange: (f) => listeners.push(f),
       say(text) {
         if (blocked || !text) return;
-        if (voice) {
-          try {
-            synth.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.lang = voice.lang; u.rate = 0.9;
-            try { u.voice = voice; } catch (e) { /* keep the language, let the browser choose */ }
-            u.onstart = () => setSpeaking(true);
-            u.onend = u.onerror = () => setSpeaking(false);
-            synth.speak(u);
-          } catch (e) { setSpeaking(false); }
+        if (synth && (voice || !tts)) {
+          try { speakBrowser(text); } catch (e) { failed = true; setSpeaking(false); }
         } else if (tts) {
           tts.speak(text, { language: "de", rate: 0.9 }).catch((e) => {
             if (e && (e.code === "not_granted" || e.code === "unavailable")) { blocked = true; changed(); }
@@ -85,8 +124,10 @@
         }
       },
       stop() {
-        if (voice && synth) { try { synth.cancel(); } catch (e) { /* ignore */ } }
+        clearTimeout(watchdog);
+        if (synth) { try { synth.cancel(); } catch (e) { /* ignore */ } }
         if (tts) tts.stop().catch(() => {});
+        current = null;
         setSpeaking(false);
       }
     };
@@ -126,18 +167,17 @@
     const skipCb = el("input", { type: "checkbox", id: cfg.id + "-skip" });
     autoCb.onchange = () => { store.autoSpeak = autoCb.checked; save(); };
     skipCb.onchange = () => { store.skipRight = skipCb.checked; save(); };
-    const audioNote = el("p", { class: "hint" }, "Audio: no German voice found on this device. Open the app in Chrome or Edge, or add German speech in Windows (Settings → Time & language → Speech → Add voices → Deutsch).");
+    const audioNote = el("p", { class: "hint audio-help" });
     audioNote.hidden = true;
     root.append(
       el("div", { class: "strip" }, tally, modes),
-      focusLine, quiz, choices, result,
+      focusLine, quiz, audioNote, choices, result,
       el("div", { class: "next-row" },
         el("div", { class: "toggles" },
           el("label", { class: "toggle", for: autoCb.id }, autoCb, " Read the answer out loud"),
           el("label", { class: "toggle", for: skipCb.id }, skipCb, " Go straight on when I'm right")),
         next),
-      el("p", { class: "hint keys", text: cfg.keysHint }),
-      audioNote);
+      el("p", { class: "hint keys", text: cfg.keysHint }));
 
     // ----- choosing questions -----
     function weight(it) {
@@ -313,7 +353,9 @@
         b.setAttribute("aria-pressed", String(Speech.speaking()));
         b.querySelector(".speak-label").textContent = Speech.speaking() ? "Stop" : (answered && current ? "Listen to " + cfg.sayAfter(current) : "Listen");
       }
-      audioNote.hidden = Speech.ready() || !audioSettled;
+      const showHelp = Speech.failed() || (audioSettled && !Speech.hasGerman());
+      if (showHelp) audioNote.textContent = Speech.help();
+      audioNote.hidden = !showHelp;
     };
     T.syncToggles = () => { autoCb.checked = !!store.autoSpeak; skipCb.checked = !!store.skipRight; };
     T.reset = () => { retry = []; recent = []; focus = mode === "weak" ? computeWeak() : null; show(); };
