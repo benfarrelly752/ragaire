@@ -30,6 +30,7 @@
         ['shop.html', 'shop'],
         ['archive.html', 'archive'],
         ['game.html', 'Escape The Afters'],
+        ['grammatika/', 'grammatika'],
         ['why.html', 'why']
         // add back when the real handle is confirmed:
         // ['https://instagram.com/YOUR_HANDLE', 'instagram']

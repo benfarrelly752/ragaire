@@ -41,6 +41,10 @@ Pages: `index.html` (single image + latest-drop strip), `shop.html`,
 `room.js`, `conversations.js`, `script.js`, local jQuery, static mini-nav;
 does NOT load site.js).
 
+`grammatika/` is the German grammar trainer. It is built and published from the separate
+Grammatika repo (https://github.com/benfarrelly752/Grammatika) by its `publish-to-ragaire.ps1`,
+which overwrites this folder. Don't edit it here; change it in that repo.
+
 ## Asset pipeline
 
 - `assets/web/` — optimized copies, the ONLY thing pages reference. Committed.
