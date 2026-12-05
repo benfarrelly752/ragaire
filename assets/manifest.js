@@ -75,5 +75,4 @@ window.RAGAIRE.archive = [
     {"src": "assets/web/b164153ab8bf189255c8d0cac8c6c968.jpg", "cap": ""},
     {"video": "assets/web/2021-05-07-16-34-35.mp4", "cap": ""},
     {"video": "assets/web/comp-1.mp4", "cap": "comp 1"},
-    {"video": "assets/web/final44.mp4", "cap": "final"},
 ];

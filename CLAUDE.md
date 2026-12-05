@@ -76,8 +76,7 @@ words. Stock is manual: flip `soldout: true` in products.js.
 
 - The instagram link is commented out (in `site.js` NAV and nowhere else)
   until the real handle is known.
-- `assets/web/final44.mp4` is 44MB (5-min film, 720p) — lightbox-only,
-  `preload="metadata"`, deliberate exception to the size target.
+- Cloudflare Pages rejects any single file over 25 MiB and the whole deploy fails. Keep every committed asset under that (the 44MB film final44.mp4 broke every deploy from July to December 2026 and was removed). Big media belongs in R2.
 - Git history still contains the old heavy originals (~380MB). Fresh clones
   are slow; a history rewrite (`git filter-repo`) would fix it but rewrites
   shared history — do it deliberately or never.
