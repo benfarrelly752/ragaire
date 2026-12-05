@@ -36,6 +36,44 @@
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pct = (c, x) => (c + x ? Math.round((c / (c + x)) * 100) : 0);
 
+  // ---------- Weave: the interface turns German as you score ----------
+  // Each correct answer (any trainer) counts. Words switch at the thresholds in weave.js.
+  const WEAVE = window.WEAVE || [];
+  const WEAVE_BY_EN = Object.fromEntries(WEAVE.map((x) => [x.en, x]));
+  if (typeof store.totalRight !== "number") {   // existing users: start from the scores they already have
+    store.totalRight = ["stats", "pstats", "vstats", "sstats"].reduce((n, b) => n + Object.values(store[b] || {}).reduce((m, st) => m + (st.c || 0), 0), 0);
+  }
+  if (!["auto", "en", "de"].includes(store.weave)) store.weave = "auto";
+  let weaveNew = new Set(), weaveNewAt = 0;
+  const isDe = (x) => store.weave === "de" || (store.weave === "auto" && store.totalRight >= x.at);
+  // wv("Next") gives the German word once it's unlocked (tap to see the English), else the English.
+  function wv(text) {
+    const x = WEAVE_BY_EN[text];
+    if (!x) return text;
+    const de = isDe(x);
+    const fresh = de && weaveNew.has(x.en) && Date.now() - weaveNewAt < 6000;
+    return el("span", Object.assign({ class: "wv" + (de ? " is-de" : "") + (fresh ? " wv-new" : "") }, de ? { "data-en": x.en, title: x.en } : {}), de ? x.de : x.en);
+  }
+  function applyWeave() {
+    document.querySelectorAll("[data-weave]").forEach((n) => n.replaceChildren(wv(n.dataset.weave)));
+  }
+  function countRight() {
+    store.totalRight++;
+    const unlocked = WEAVE.filter((x) => x.at === store.totalRight);
+    if (store.weave === "auto" && unlocked.length) {
+      unlocked.forEach((x) => weaveNew.add(x.en));
+      weaveNewAt = Date.now();
+      applyWeave();
+    }
+  }
+  // Tap a German word (outside buttons and links) to see its English for a moment.
+  document.addEventListener("click", (e) => {
+    const w = e.target.closest && e.target.closest(".wv.is-de");
+    if (!w || w.closest("button, a, label, select, summary")) return;
+    w.classList.add("show");
+    clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove("show"), 2200);
+  });
+
   // ---------- pronunciation ----------
   // 1st choice: the browser's own German voice (works on any host).
   // 2nd choice: Claude's voice, only when the app runs inside claude.ai.
@@ -186,7 +224,7 @@
     const modes = el("div", { class: "modes", role: "group", "aria-label": "Which questions" });
     const modeBtns = {};
     [["all", "All"], ["weak", "Weakest"], ["miss", "Mistakes"]].forEach(([m, label]) => {
-      const b = el("button", { type: "button", "aria-pressed": String(m === "all") }, label);
+      const b = el("button", { type: "button", "aria-pressed": String(m === "all") }, wv(label));
       b.onclick = () => setMode(m);
       modeBtns[m] = b; modes.append(b);
     });
@@ -194,9 +232,10 @@
     const quiz = el("div");
     const choices = el("div", { class: "choices" });
     const result = el("div", { class: "feedback result" }); result.hidden = true;
-    const next = el("button", { type: "button", class: "btn" }, "Next →"); next.hidden = true;
+    const next = el("button", { type: "button", class: "btn" }, wv("Next"), " →"); next.hidden = true;
     next.onclick = () => show();
     const skipCb = el("input", { type: "checkbox", id: cfg.id + "-skip" });
+    const skipTxt = el("span");
     skipCb.onchange = () => { store.skipRight = skipCb.checked; save(); };
     const audioNote = el("p", { class: "hint audio-help" });
     audioNote.hidden = true;
@@ -205,7 +244,7 @@
       focusLine, quiz, audioNote, choices, result,
       el("div", { class: "next-row" },
         el("div", { class: "toggles" },
-          el("label", { class: "toggle", for: skipCb.id }, skipCb, " Go straight on when I'm right")),
+          el("label", { class: "toggle", for: skipCb.id }, skipCb, " ", skipTxt)),
         next),
       el("p", { class: "hint keys", text: cfg.keysHint }));
 
@@ -267,7 +306,7 @@
       const bits = [];
       if (focus.missed) bits.push(focus.missed + " you miss most");
       if (focus.rules.length) bits.push("more from: " + focus.rules.map((r) => cfg.ruleTitle(r)).join(", "));
-      focusLine.replaceChildren(el("strong", { text: "Focus: " }), bits.join(" + "));
+      focusLine.replaceChildren(el("strong", null, wv("Focus"), ": "), bits.join(" + "));
       focusLine.hidden = false;
     }
 
@@ -281,7 +320,7 @@
         const ens = card.querySelectorAll(".en-fade");
         if (ens.length) {
           ens.forEach((n) => n.classList.add("faded"));
-          const peek = el("button", { type: "button", class: "peek" }, "Show English");
+          const peek = el("button", { type: "button", class: "peek" }, wv("Show English"));
           peek.onclick = () => { ens.forEach((n) => n.classList.remove("faded")); peek.remove(); };
           ens[ens.length - 1].after(peek);
         }
@@ -336,7 +375,7 @@
       if (ok) { s.c++; s.s++; } else { s.x++; s.s = 0; retry.push({ it, due: session.n + 1 + RETRY_GAP }); }
       bucket()[cfg.key(it)] = s; save();
       session.n++; newBest = false;
-      if (ok) { session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
+      if (ok) { countRight(); session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
 
       for (const b of choices.children) {
         b.disabled = true;
@@ -350,11 +389,11 @@
 
       if (ok && store.skipRight) { setTimeout(show, 650); return; }
       const verdict = el("p", { class: "verdict " + (ok ? "ok" : "no") },
-        el("strong", { text: ok ? "✓ Richtig!" : "✗ Not quite" }),
-        ok ? null : el("span", null, " · you picked ", el("span", { class: "picked", text: cfg.choiceText(v) })));
+        ok ? el("strong", { text: "✓ Richtig!" }) : el("strong", null, "✗ ", wv("Not quite")),
+        ok ? null : el("span", null, " · ", wv("you picked"), " ", el("span", { class: "picked", text: cfg.choiceText(v) })));
       const { why, more } = cfg.explain(it, v, ok);
       const nodes = [verdict, why];
-      if (more.length) nodes.push(el("details", { class: "more" }, el("summary", { text: cfg.moreLabel || "More: examples and the full rule" }), ...more));
+      if (more.length) nodes.push(el("details", { class: "more" }, el("summary", null, wv(cfg.moreLabel || "More: examples and the full rule")), ...more));
       result.replaceChildren(...nodes);
       result.hidden = false;
       next.hidden = false;
@@ -374,9 +413,13 @@
     function renderTally() {
       const items = cfg.items();
       const misses = items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; }).length;
-      modeBtns.miss.textContent = "Mistakes (" + misses + ")";
-      tally.replaceChildren(el("b", { text: session.n }), " answered · ", el("b", { text: session.right }), " right · streak ", el("b", { text: session.streak }),
-        " · best ", el("b", Object.assign({ title: "Best streak this session", text: session.best }, newBest ? { class: "new-best" } : {})));
+      modeBtns.all.replaceChildren(wv("All"));
+      modeBtns.weak.replaceChildren(wv("Weakest"));
+      modeBtns.miss.replaceChildren(wv("Mistakes"), " (" + misses + ")");
+      next.replaceChildren(wv("Next"), " →");
+      skipTxt.replaceChildren(wv("Go straight on when I'm right"));
+      tally.replaceChildren(el("b", { text: session.n }), " ", wv("answered"), " · ", el("b", { text: session.right }), " ", wv("right"), " · ", wv("streak"), " ", el("b", { text: session.streak }),
+        " · ", wv("best"), " ", el("b", Object.assign({ title: "Best streak this session", text: session.best }, newBest ? { class: "new-best" } : {})));
       newBest = false;
     }
 
@@ -393,13 +436,14 @@
       if (b) {
         b.hidden = !Speech.ready() || !store.autoSpeak;
         b.setAttribute("aria-pressed", String(Speech.speaking()));
-        b.querySelector(".speak-label").textContent = Speech.speaking() ? "Stop" : (answered && current ? "Listen to " + cfg.sayAfter(current) : "Listen");
+        b.querySelector(".speak-label").replaceChildren(...(Speech.speaking() ? [wv("Stop")] : answered && current ? [wv("Listen"), ": " + cfg.sayAfter(current)] : [wv("Listen")]));
       }
       const showHelp = Speech.failed() || (audioSettled && !Speech.hasGerman());
       if (showHelp) audioNote.textContent = Speech.help();
       audioNote.hidden = !showHelp || !store.autoSpeak;
     };
     T.syncToggles = () => { skipCb.checked = !!store.skipRight; };
+    T.refresh = () => { renderTally(); if (current) renderCard(answered ? undefined : undefined); };
     T.reset = () => { retry = []; recent = []; focus = mode === "weak" ? computeWeak() : null; show(); };
     T.key = function (e) {
       const n = parseInt(e.key, 10);
@@ -459,6 +503,9 @@
   });
   const TYPE_LABEL = { stem: "stem", suffix: "ending", prefix: "prefix", mod: "first word", head: "last word", link: "glue" };
 
+  // "ending → die": weave the label part, keep the article
+  function weaveLabel(label) { const [a, b] = String(label).split(" → "); return b ? [wv(a), " → " + b] : [wv(a)]; }
+
   // "Bausteine" (building blocks): the word stays whole and readable; each part
   // gets a bar and a label underneath. The deciding part is in the article colour.
   function partsRow(parts, colorKey, keyLabel) {
@@ -471,12 +518,12 @@
       text = text.replace(/^-(?=.)/, "").replace(/-$/, "");   // no "-ung" / "Ge-": the word reads as one
       if (i === 0 && ARTICLES.includes(colorKey)) text = cap(text);   // nouns only; verbs stay lowercase
       const seg = el("div", { class: cls, "data-a": colorKey },
-        el("span", { class: "seg-t", text }), el("span", { class: "seg-bar", "aria-hidden": "true" }), el("span", { class: "seg-k", text: label }));
+        el("span", { class: "seg-t", text }), el("span", { class: "seg-bar", "aria-hidden": "true" }), el("span", { class: "seg-k" }, ...weaveLabel(label)));
       if (p.meaning) gloss.push([text, p.meaning]);
       segs.append(seg);
     });
     // meanings on one line underneath, so short parts don't become tall narrow columns
-    const box = el("div", { class: "bausteine" }, el("span", { class: "bausteine-cap", text: "Bausteine · word parts" }), segs);
+    const box = el("div", { class: "bausteine" }, el("span", { class: "bausteine-cap" }, wv("Bausteine · word parts")), segs);
     if (gloss.length) box.append(el("p", { class: "seg-gloss" }, gloss.flatMap(([t, m], i) => [i ? " · " : "", el("strong", { text: t }), " = " + m])));
     return box;
   }
@@ -487,10 +534,10 @@
     const box = el("div", { class: "panel why" });
     if (partsNode) box.append(partsNode);
     const head = el("p", { class: "why-rule" }, el("strong", { text: rule.title }));
-    if (rule.sure) head.append(el("span", { class: "pill", text: rule.sure }));
+    if (rule.sure) head.append(el("span", { class: "pill" }, wv(rule.sure)));
     box.append(head);
     if (line) box.append(el("p", { class: "why-line" }, line));
-    if (note) box.append(el("p", { class: "note" }, el("strong", { text: "Watch out: " }), note));
+    if (note) box.append(el("p", { class: "note" }, el("strong", null, wv("Watch out"), ": "), note));
     return box;
   }
 
@@ -511,7 +558,7 @@
     if (w.r === "none") more.push(el("p", { class: "rule-text" }, "Tip: say it three times with the article and picture it in ", { der: "blue", die: "yellow", das: "orange" }[w.a], "."));
     else more.push(el("p", { class: "rule-text", text: rule.text }));
     const ex = words().filter((o) => o.r === w.r && o.w !== w.w && (RULES[w.r].a ? true : o.a === w.a)).slice(0, 5);
-    if (ex.length && w.r !== "none") more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }), ex.map((o) => el("li", null, withArt(o)))));
+    if (ex.length && w.r !== "none") more.push(el("ul", { class: "examples" }, el("li", { class: "lbl" }, wv("Same rule"), ":"), ex.map((o) => el("li", null, withArt(o)))));
     return { why: whyBox(articleParts(w), rule, line, w.note), more };
   }
 
@@ -526,7 +573,7 @@
     choices: () => ARTICLES.map((a) => ({ v: a, label: a, a })),
     correct: (w) => w.a,
     card: (w, done) => [
-      el("span", { class: "prompt-label", text: "Which article?" }),
+      el("span", { class: "prompt-label" }, wv("Which article?")),
       el("div", { class: "noun" + lenClass(w.w) }, el("span", { class: "blank" + (done ? " filled c-" + w.a : ""), text: done ? w.a : "der" }), el("span", { text: w.w })),
       el("span", { class: "en en-fade", text: w.en })],
     sayBefore: (w) => w.w,
@@ -608,7 +655,7 @@
     }
     more.push(el("p", { class: "solo", text: "In the plural the article is always die, whatever the singular was." }));
     const ex = pluralItems().filter((o) => o.pr === w.pr && o.w !== w.w && o.r !== "compound").slice(0, 4);
-    if (ex.length) more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }),
+    if (ex.length) more.push(el("ul", { class: "examples" }, el("li", { class: "lbl" }, wv("Same rule"), ":"),
       ex.map((o) => el("li", null, art(o.a, o.a), " " + o.w + " → ", art("die", "die"), " " + o.pl))));
     return { why: whyBox(pluralPartsNode(w), rule, firstSentence(rule.text), w.pnote), more };
   }
@@ -625,7 +672,7 @@
     cols: () => 4,
     correct: (w) => w.cls,
     card: (w, done) => [
-      el("span", { class: "prompt-label", text: "Which plural?" }),
+      el("span", { class: "prompt-label" }, wv("Which plural?")),
       el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline en-fade", text: " · " + w.en })),
       el("div", { class: "noun" + lenClass(w.pl.length > w.w.length + 1 ? w.pl : w.w + "en") }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", null, w.w, el("span", { class: "blank short", text: "en" })))],
     sayBefore: (w) => w.a + " " + w.w,
@@ -726,7 +773,7 @@
     card: (it, done) => {
       const per = PERSONS[it.p], slot = per.slot;
       return [
-        el("span", { class: "prompt-label", text: "Which form?" }),
+        el("span", { class: "prompt-label" }, wv("Which form?")),
         el("div", { class: "noun" }, per.p + " ", done ? formNode(it.v, slot) : el("span", { class: "blank", text: "spielst" })),
         // the pronoun's meaning always stays (sie = she / they); only the verb's English fades
         el("span", { class: "en" }, el("strong", { text: per.p }), " = " + per.en, el("span", { class: "en-fade" }, " · ", el("strong", { text: it.v.inf }), " = " + it.v.en))];
@@ -802,7 +849,7 @@
     const rule = SATZ_RULES[satzRule(it)], ans = satzAnswer(it), w = it.w;
     // Compact two-line formula: what decides the case, then gender → answer.
     const formula = el("div", { class: "formula" },
-      el("p", null, el("strong", { text: TRIGGER[it.t.id] }), el("span", { class: "arrow", text: " → " }), CASE_NAME[it.t.case]),
+      el("p", null, el("strong", { text: TRIGGER[it.t.id] }), el("span", { class: "arrow", text: " → " }), wv(CASE_NAME[it.t.case])),
       el("p", null, el("strong", null, art(w.a, w.a), " " + w.w), el("span", { class: "arrow", text: " → " }),
         el("strong", { class: "f-ans c-" + w.a, text: ans })));
     const note = it.t.case === "akk" && w.a !== "der" ? w.a + " words don't change in the accusative." : "";
@@ -820,7 +867,7 @@
     choices: (it) => SATZ_CHOICES[it.t.kind].map((v) => ({ v, label: v })),
     correct: satzAnswer,
     card: (it, done) => [
-      el("span", { class: "prompt-label", text: "Which article?" }),
+      el("span", { class: "prompt-label" }, wv("Which article?")),
       satzSentence(it, done),
       el("span", { class: "en en-fade", text: satzEn(it) })],
     sayBefore: (it) => satzSay(it, false),
@@ -917,7 +964,20 @@
       no.onclick = () => { confirmReset = false; renderProgress(); };
       reset.append(el("span", { class: "hint", text: "This clears every score on this device." }), yes, no);
     }
-    v.replaceChildren(...trainers.map((t) => t.progress()), reset);
+    // Interface language: German grows as you score
+    const total = WEAVE.length, done = WEAVE.filter(isDe).length;
+    const nextAt = WEAVE.filter((x) => x.at > store.totalRight).map((x) => x.at).sort((a, b) => a - b)[0];
+    const sel = el("select", { id: "weave-mode" },
+      el("option", { value: "auto", text: "Learn as I go (German grows with correct answers)" }),
+      el("option", { value: "en", text: "English" }),
+      el("option", { value: "de", text: "Deutsch (all German)" }));
+    sel.value = store.weave;
+    sel.onchange = () => { store.weave = sel.value; save(); applyWeave(); renderSound(); trainers.forEach((t) => t.refresh()); renderProgress(); };
+    const lang = el("div", { class: "panel" }, el("h3", { text: "Interface language" }),
+      el("label", { class: "weave-row", for: "weave-mode" }, sel),
+      el("p", { class: "solo" }, store.totalRight + " correct answers so far · " + done + " of " + total + " interface words in German" +
+        (store.weave === "auto" && nextAt ? " · next German words at " + nextAt : "") + ". Tap a German word to see the English."));
+    v.replaceChildren(...trainers.map((t) => t.progress()), lang, reset);
   }
 
   // =====================================================================
@@ -946,7 +1006,7 @@
     soundBtn.setAttribute("aria-pressed", String(on));
     soundBtn.setAttribute("aria-label", on ? "Sound is on. Tap to mute." : "Sound is off. Tap to turn it on.");
     soundBtn.querySelector(".ico").innerHTML = on ? SPEAKER_SVG : MUTED_SVG;
-    soundBtn.querySelector(".lbl").textContent = on ? "Sound on" : "Sound off";
+    soundBtn.querySelector(".lbl").replaceChildren(wv(on ? "Sound on" : "Sound off"));
     trainers.forEach((t) => t.updateSpeak());
   }
   soundBtn.onclick = () => {
@@ -980,6 +1040,7 @@
     if (wrap) wrap.prepend(el("p", { class: "test-strip" }, el("strong", { text: "TEST VERSION" }), " · progress here is separate from the real page"));
   }
 
+  applyWeave();
   window.addEventListener("hashchange", route);
   route();
   trainers.forEach((t) => t.reset());

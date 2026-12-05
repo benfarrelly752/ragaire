@@ -338,6 +338,21 @@ nav a { white-space: nowrap; }
 .peek { border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 12px; font-size: .78rem; font-weight: 600; }
 .peek:hover { color: var(--ink); border-color: var(--muted); }
 
+/* weave: German interface words, tap for English */
+body { overflow-x: clip; }
+.wv.is-de { position: relative; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; cursor: help; }
+button .wv.is-de, a .wv.is-de, summary .wv.is-de, label .wv.is-de { text-decoration: none; cursor: inherit; }
+.wv.show::after, .wv.wv-new::after {
+  content: attr(data-en); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%);
+  background: var(--ink); color: var(--surface); padding: 3px 8px; border-radius: 6px; z-index: 40; pointer-events: none;
+  font: 600 .74rem/1.3 var(--body); letter-spacing: 0; text-transform: none; white-space: nowrap;
+}
+.wv.wv-new { animation: wv-flash 1.4s ease 2; border-radius: 4px; }
+.wv.wv-new::after { animation: wv-tip 4s ease forwards; }
+@keyframes wv-flash { 0%, 100% { background: transparent; } 40% { background: color-mix(in srgb, var(--accent) 35%, transparent); } }
+@keyframes wv-tip { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.weave-row select { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-width: 100%; }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
@@ -402,19 +417,19 @@ header > .brand { min-width: 0; }
     <div class="brand"><span class="name"><span class="c-der">Gram</span><span class="c-die">mat</span><span class="c-das">ika</span></span> <small><span class="c-der">der</span> <span class="c-die">die</span> <span class="c-das">das</span></small></div>
     <div class="tools">
       <button type="button" class="sound-btn" id="sound-toggle" aria-pressed="true"><span class="ico" aria-hidden="true"></span><span class="lbl">Sound on</span></button>
-      <label class="level" for="level"><span class="lvl-txt">Level</span>
+      <label class="level" for="level"><span class="lvl-txt" data-weave="Level">Level</span>
         <select id="level"></select>
       </label>
     </div>
   </header>
 
   <nav aria-label="Sections">
-    <a href="#articles" data-view="articles">Articles</a>
-    <a href="#plurals" data-view="plurals">Plurals</a>
-    <a href="#verbs" data-view="verbs">Verbs</a>
+    <a href="#articles" data-view="articles"><span data-weave="Articles">Articles</span></a>
+    <a href="#plurals" data-view="plurals"><span data-weave="Plurals">Plurals</span></a>
+    <a href="#verbs" data-view="verbs"><span data-weave="Verbs">Verbs</span></a>
     <a href="#saetze" data-view="saetze">Sätze</a>
-    <a href="#rules" data-view="rules">Rules</a>
-    <a href="#progress" data-view="progress">Stats</a>
+    <a href="#rules" data-view="rules"><span data-weave="Rules">Rules</span></a>
+    <a href="#progress" data-view="progress"><span data-weave="Stats">Stats</span></a>
   </nav>
 
   <main data-panel="articles"><div class="feedback trainer" id="tr-articles"></div></main>
@@ -429,6 +444,7 @@ header > .brand { min-width: 0; }
 <script src="plurals.js"></script>
 <script src="verbs.js"></script>
 <script src="saetze.js"></script>
+<script src="weave.js"></script>
 <script src="app.js"></script>
 
 </body>
