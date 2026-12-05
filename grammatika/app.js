@@ -105,7 +105,7 @@
     const stat = (it) => bucket()[cfg.key(it)] || { c: 0, x: 0, s: 0 };
     const T = { cfg, stat };
     let mode = "all", current = null, answered = false, focus = null;
-    let session = { n: 0, right: 0, streak: 0 }, recent = [], retry = [];
+    let session = { n: 0, right: 0, streak: 0, best: 0 }, recent = [], retry = [], newBest = false;
 
     // ----- DOM -----
     const tally = el("span");
@@ -253,7 +253,8 @@
       const s = Object.assign({ c: 0, x: 0, s: 0 }, bucket()[cfg.key(it)]);
       if (ok) { s.c++; s.s++; } else { s.x++; s.s = 0; retry.push({ it, due: session.n + 1 + RETRY_GAP }); }
       bucket()[cfg.key(it)] = s; save();
-      session.n++; if (ok) { session.right++; session.streak++; } else session.streak = 0;
+      session.n++; newBest = false;
+      if (ok) { session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
 
       for (const b of choices.children) {
         b.disabled = true;
@@ -292,7 +293,9 @@
       const items = cfg.items();
       const misses = items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; }).length;
       modeBtns.miss.textContent = "Mistakes (" + misses + ")";
-      tally.replaceChildren(el("b", { text: session.n }), " answered · ", el("b", { text: session.right }), " right · streak ", el("b", { text: session.streak }));
+      tally.replaceChildren(el("b", { text: session.n }), " answered · ", el("b", { text: session.right }), " right · streak ", el("b", { text: session.streak }),
+        " · best ", el("b", Object.assign({ title: "Best streak this session", text: session.best }, newBest ? { class: "new-best" } : {})));
+      newBest = false;
     }
 
     function setMode(m) {

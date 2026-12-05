@@ -10,7 +10,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700;800&display=swap">
 <style>
 /* Layout: one narrow study column; the noun card is the hero, rule feedback unfolds under it. */
 :root {
@@ -26,8 +26,9 @@
   --accent: #7A4FD6;
   --good: #17874A;
   --bad: #CF3434;
-  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-  --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  /* Lexend: designed to improve reading speed and accuracy through wider letter spacing */
+  --display: "Lexend", "Segoe UI", system-ui, sans-serif;
+  --body: "Lexend", "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -63,7 +64,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid
 
 /* header */
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.brand { font-family: var(--display); font-weight: 800; font-size: 1.5rem; letter-spacing: -0.02em; line-height: 1; display: flex; gap: .3em; align-items: baseline; }
+.brand { font-family: var(--display); font-weight: 800; font-size: 1.5rem; letter-spacing: -0.01em; line-height: 1; display: flex; gap: .3em; align-items: baseline; }
 .brand small { font-family: var(--body); font-weight: 400; font-size: .85rem; color: var(--muted); letter-spacing: 0; }
 .level { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); }
 .level select {
@@ -89,10 +90,10 @@ nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink);
   padding: 36px 20px 28px; text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center;
 }
 .prompt-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 700; }
-.noun { font-family: var(--display); font-weight: 700; font-size: clamp(2.2rem, 9vw, 3.6rem); letter-spacing: -0.02em; line-height: 1.15; max-width: 100%;
+.noun { font-family: var(--display); font-weight: 700; font-size: clamp(2.1rem, 8.6vw, 3.4rem); letter-spacing: 0.01em; line-height: 1.2; max-width: 100%;
   display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: .25em; overflow-wrap: break-word; }
-.noun.long { font-size: clamp(1.8rem, 7.4vw, 3.2rem); }
-.noun.xlong { font-size: clamp(1.5rem, 6.2vw, 2.8rem); }
+.noun.long { font-size: clamp(1.7rem, 6.8vw, 3rem); }
+.noun.xlong { font-size: clamp(1.4rem, 5.6vw, 2.6rem); }
 .noun > .blank { margin-right: 0; }
 .blank { display: inline-block; min-width: 2.4em; border-bottom: 4px solid var(--line); margin-right: .25em; color: transparent; }
 .blank.filled { border-bottom-color: currentColor; }
@@ -255,6 +256,15 @@ nav a { white-space: nowrap; }
 
 
 .brand small { white-space: nowrap; }
+.brand .name { white-space: nowrap; }
+@media (max-width: 460px) {
+  .brand small { display: none; } /* the coloured name already says it */
+  nav { gap: 0; }
+  nav a { padding: 8px 7px; font-size: .8rem; }
+}
+.strip b.new-best { color: var(--good); }
+@keyframes best-pop { 0% { transform: scale(1); } 40% { transform: scale(1.5); } 100% { transform: scale(1); } }
+.strip b.new-best { display: inline-block; animation: best-pop .5s ease; }
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
@@ -316,7 +326,7 @@ header > .brand { min-width: 0; }
 
 <div class="wrap">
   <header>
-    <div class="brand">Grammatika <small><span class="c-der">der</span> <span class="c-die">die</span> <span class="c-das">das</span></small></div>
+    <div class="brand"><span class="name"><span class="c-der">Gram</span><span class="c-die">mat</span><span class="c-das">ika</span></span> <small><span class="c-der">der</span> <span class="c-die">die</span> <span class="c-das">das</span></small></div>
     <label class="level" for="level"><span class="lvl-txt">Level</span>
       <select id="level"></select>
     </label>
