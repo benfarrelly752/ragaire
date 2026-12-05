@@ -445,20 +445,28 @@
     const key = rawType.endsWith("!");
     return { text, type: key ? rawType.slice(0, -1) : rawType, meaning, key };
   });
-  const TYPE_LABEL = { stem: "stem", suffix: "ending", prefix: "prefix", mod: "first word", head: "last word", link: "link letter" };
+  const TYPE_LABEL = { stem: "stem", suffix: "ending", prefix: "prefix", mod: "first word", head: "last word", link: "glue" };
 
+  // "Bausteine" (building blocks): the word stays whole and readable; each part
+  // gets a bar and a label underneath. The deciding part is in the article colour.
   function partsRow(parts, colorKey, keyLabel) {
-    const row = el("div", { class: "parts" });
+    const segs = el("div", { class: "segs" });
+    const gloss = [];
     parts.forEach((p, i) => {
-      if (i > 0) row.append(el("span", { class: "plus", "aria-hidden": "true", text: "+" }));
-      const cls = "part" + (p.key ? " key" : "") + (p.type === "link" ? " link" : "");
+      const cls = "seg" + (p.key ? " key" : "") + (p.type === "link" ? " link" : "");
       const label = p.label || (p.key && keyLabel ? TYPE_LABEL[p.type] + " → " + keyLabel : TYPE_LABEL[p.type] || p.type);
-      const display = p.display || (p.type === "suffix" ? "-" + p.text : p.type === "prefix" ? p.text + "-" : (p.type === "head" || p.type === "mod" || i === 0) ? cap(p.text) : p.text);
-      const node = el("div", { class: cls, "data-a": colorKey }, el("span", { class: "t", text: display }), el("span", { class: "k", text: label }));
-      if (p.meaning) node.append(el("span", { class: "m", text: p.meaning }));
-      row.append(node);
+      let text = p.display || p.text;
+      text = text.replace(/^-(?=.)/, "").replace(/-$/, "");   // no "-ung" / "Ge-": the word reads as one
+      if (i === 0 && ARTICLES.includes(colorKey)) text = cap(text);   // nouns only; verbs stay lowercase
+      const seg = el("div", { class: cls, "data-a": colorKey },
+        el("span", { class: "seg-t", text }), el("span", { class: "seg-bar", "aria-hidden": "true" }), el("span", { class: "seg-k", text: label }));
+      if (p.meaning) gloss.push([text, p.meaning]);
+      segs.append(seg);
     });
-    return row;
+    // meanings on one line underneath, so short parts don't become tall narrow columns
+    const box = el("div", { class: "bausteine" }, el("span", { class: "bausteine-cap", text: "Bausteine · word parts" }), segs);
+    if (gloss.length) box.append(el("p", { class: "seg-gloss" }, gloss.flatMap(([t, m], i) => [i ? " · " : "", el("strong", { text: t }), " = " + m])));
+    return box;
   }
 
   const firstSentence = (t) => (t.match(/^.*?[.!?](?=\s|$)/) || [t])[0];
@@ -476,8 +484,7 @@
 
   function articleParts(w) {
     const parts = parseParts(w.p);
-    if (!parts.length) return el("div", { class: "parts" }, el("div", { class: "part" }, el("span", { class: "t", text: w.w }), el("span", { class: "k", text: "one piece" }), el("span", { class: "m", text: "no clue in the word" })));
-    parts.forEach((p) => { if (p.type === "link") p.meaning = "just glue"; });
+    if (!parts.length) return partsRow([{ text: w.w, type: "stem", label: "one piece", meaning: "no clue in the word" }], w.a);
     return partsRow(parts, w.a, w.a);
   }
 

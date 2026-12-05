@@ -10,7 +10,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700;800&family=UnifrakturMaguntia&display=swap">
 <style>
 /* Layout: one narrow study column; the noun card is the hero, rule feedback unfolds under it. */
 :root {
@@ -29,6 +29,8 @@
   /* Lexend: designed to improve reading speed and accuracy through wider letter spacing */
   --display: "Lexend", "Segoe UI", system-ui, sans-serif;
   --body: "Lexend", "Segoe UI", system-ui, sans-serif;
+  /* German blackletter (Fraktur), used only for the app name */
+  --gothic: "UnifrakturMaguntia", "Old English Text MT", Georgia, serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -64,7 +66,7 @@ button:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid
 
 /* header */
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.brand { font-family: var(--display); font-weight: 800; font-size: 1.5rem; letter-spacing: -0.01em; line-height: 1; display: flex; gap: .3em; align-items: baseline; }
+.brand { font-family: var(--display); font-weight: 800; font-size: 1.5rem; letter-spacing: 0; line-height: 1; display: flex; gap: .3em; align-items: baseline; }
 .brand small { font-family: var(--body); font-weight: 400; font-size: .85rem; color: var(--muted); letter-spacing: 0; }
 .level { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); }
 .level select {
@@ -298,6 +300,30 @@ nav a { white-space: nowrap; }
 .strip b.new-best { color: var(--good); }
 @keyframes best-pop { 0% { transform: scale(1); } 40% { transform: scale(1.5); } 100% { transform: scale(1); } }
 .strip b.new-best { display: inline-block; animation: best-pop .5s ease; }
+
+/* app name in Fraktur */
+.brand .name { font-family: var(--gothic); font-weight: 400; font-size: 1.9rem; line-height: 1; }
+@media (max-width: 460px) { .brand .name { font-size: 1.7rem; } }
+
+/* Bausteine: the word stays whole, a bar and label under each part */
+.bausteine { display: flex; flex-direction: column; gap: 4px; }
+.bausteine-cap { font-size: .66rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 700; }
+.segs { display: flex; flex-wrap: wrap; align-items: flex-start; row-gap: 10px; }
+.seg { --c: var(--ink); display: flex; flex-direction: column; align-items: flex-start; width: min-content; margin-right: 3px; }
+.seg[data-a="der"] { --c: var(--der); } .seg[data-a="die"] { --c: var(--die); } .seg[data-a="das"] { --c: var(--das); } .seg[data-a="acc"] { --c: var(--accent); }
+.seg-t { font-family: var(--display); font-weight: 700; font-size: 1.7rem; line-height: 1.1; white-space: nowrap; color: var(--ink); }
+.seg-bar { align-self: stretch; height: 4px; border-radius: 2px; background: var(--line); margin: 5px 0 4px; }
+.seg-k { font-size: .62rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--muted); line-height: 1.25; }
+.seg-gloss { margin: 2px 0 0; font-size: .8rem; color: var(--muted); line-height: 1.4; }
+.seg-gloss strong { color: var(--ink); font-weight: 600; }
+.seg.key .seg-t, .seg.key .seg-k { color: var(--c); }
+.seg.key .seg-bar { background: var(--c); height: 5px; }
+.seg.key { min-width: 5.6em; }
+.seg.key:not(:last-child) { min-width: 0; }
+.seg.link .seg-t { color: var(--muted); font-weight: 500; }
+.seg.link .seg-bar { background: transparent; border-top: 2px dotted var(--line); height: 0; margin-top: 7px; }
+@media (max-width: 460px) { .seg-t { font-size: 1.45rem; } }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
