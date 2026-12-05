@@ -272,8 +272,20 @@
     }
 
     // ----- showing a question -----
-    function renderCard() {
-      const card = el("div", { class: "card" }, cfg.card(current, answered));
+    const FADE_AT = 3; // right this many times in a row → the English hint is hidden
+    function renderCard(ok) {
+      const card = el("div", { class: "card" + (ok === true ? " is-ok" : ok === false ? " is-no" : "") }, cfg.card(current, answered));
+      if (ok !== undefined) card.prepend(el("span", { class: "verdict-badge", "aria-hidden": "true", text: ok ? "✓" : "✗" }));
+      // Fading English: once you know the word, hide the translation; you can still peek.
+      if (!answered && stat(current).s >= FADE_AT) {
+        const ens = card.querySelectorAll(".en-fade");
+        if (ens.length) {
+          ens.forEach((n) => n.classList.add("faded"));
+          const peek = el("button", { type: "button", class: "peek" }, "Show English");
+          peek.onclick = () => { ens.forEach((n) => n.classList.remove("faded")); peek.remove(); };
+          ens[ens.length - 1].after(peek);
+        }
+      }
       const icon = el("span", { "aria-hidden": "true" }); icon.innerHTML = SPEAKER_SVG;
       const sp = el("button", { type: "button", class: "speak", "aria-pressed": "false" }, icon, el("span", { class: "speak-label", text: "Listen" }));
       sp.onclick = sayCurrent;
@@ -332,7 +344,7 @@
         else if (b.dataset.v === v) b.classList.add("is-wrong");
         else b.classList.add("is-dim");
       }
-      renderCard();
+      renderCard(ok);
       renderTally();
       if (store.autoSpeak) Speech.say(cfg.sayAfter(it));
 
@@ -496,7 +508,7 @@
     else if (w.r === "none") line = ["Learn it as one unit, out loud: ", el("strong", null, withArt(w)), "."];
     else line = firstSentence(rule.text);
     const more = [];
-    if (w.r === "none") more.push(el("p", { class: "rule-text" }, "Tip: say it three times with the article and picture it in ", { der: "blue", die: "red", das: "green" }[w.a], "."));
+    if (w.r === "none") more.push(el("p", { class: "rule-text" }, "Tip: say it three times with the article and picture it in ", { der: "blue", die: "yellow", das: "orange" }[w.a], "."));
     else more.push(el("p", { class: "rule-text", text: rule.text }));
     const ex = words().filter((o) => o.r === w.r && o.w !== w.w && (RULES[w.r].a ? true : o.a === w.a)).slice(0, 5);
     if (ex.length && w.r !== "none") more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }), ex.map((o) => el("li", null, withArt(o)))));
@@ -516,7 +528,7 @@
     card: (w, done) => [
       el("span", { class: "prompt-label", text: "Which article?" }),
       el("div", { class: "noun" + lenClass(w.w) }, el("span", { class: "blank" + (done ? " filled c-" + w.a : ""), text: done ? w.a : "der" }), el("span", { text: w.w })),
-      el("span", { class: "en", text: w.en })],
+      el("span", { class: "en en-fade", text: w.en })],
     sayBefore: (w) => w.w,
     sayAfter: (w) => w.a + " " + w.w,
     answerNode: (w) => el("span", null, el("strong", null, withArt(w)), " (" + w.en + ")"),
@@ -614,7 +626,7 @@
     correct: (w) => w.cls,
     card: (w, done) => [
       el("span", { class: "prompt-label", text: "Which plural?" }),
-      el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline", text: " · " + w.en })),
+      el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline en-fade", text: " · " + w.en })),
       el("div", { class: "noun" + lenClass(w.pl.length > w.w.length + 1 ? w.pl : w.w + "en") }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", null, w.w, el("span", { class: "blank short", text: "en" })))],
     sayBefore: (w) => w.a + " " + w.w,
     sayAfter: (w) => "die " + w.pl,
@@ -716,7 +728,8 @@
       return [
         el("span", { class: "prompt-label", text: "Which form?" }),
         el("div", { class: "noun" }, per.p + " ", done ? formNode(it.v, slot) : el("span", { class: "blank", text: "spielst" })),
-        el("span", { class: "en" }, el("strong", { text: per.p }), " = " + per.en + " · ", el("strong", { text: it.v.inf }), " = " + it.v.en)];
+        // the pronoun's meaning always stays (sie = she / they); only the verb's English fades
+        el("span", { class: "en" }, el("strong", { text: per.p }), " = " + per.en, el("span", { class: "en-fade" }, " · ", el("strong", { text: it.v.inf }), " = " + it.v.en))];
     },
     sayBefore: (it) => it.v.inf,
     sayAfter: (it) => PERSONS[it.p].p + " " + formOf(it.v, PERSONS[it.p].slot),
@@ -809,7 +822,7 @@
     card: (it, done) => [
       el("span", { class: "prompt-label", text: "Which article?" }),
       satzSentence(it, done),
-      el("span", { class: "en", text: satzEn(it) })],
+      el("span", { class: "en en-fade", text: satzEn(it) })],
     sayBefore: (it) => satzSay(it, false),
     sayAfter: (it) => satzSay(it, true),
     answerNode: (it) => el("strong", { text: satzSay(it, true) }),

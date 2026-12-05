@@ -20,8 +20,8 @@
   --muted: #5A6478;
   --line: #DAE0EA;
   --der: #1F5FD1;
-  --die: #CF3434;
-  --das: #17874A;
+  --die: #B07D00;   /* yellow (darker amber in light theme so text stays readable) */
+  --das: #D35F00;   /* orange */
   --none: #6B6F7D;
   --accent: #7A4FD6;
   --good: #17874A;
@@ -35,13 +35,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0F131A; --surface: #171D27; --ink: #E7EBF2; --muted: #98A2B4; --line: #29313F;
-    --der: #6FA1FF; --die: #FF7C7C; --das: #4FCF89; --none: #A3A8B6; --accent: #B59CFF; --good: #4FCF89; --bad: #FF7C7C;
+    --der: #6FA1FF; --die: #F4D03F; --das: #FF9640; --none: #A3A8B6; --accent: #B59CFF; --good: #4FCF89; --bad: #FF7C7C;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0F131A; --surface: #171D27; --ink: #E7EBF2; --muted: #98A2B4; --line: #29313F;
-  --der: #6FA1FF; --die: #FF7C7C; --das: #4FCF89; --none: #A3A8B6; --accent: #B59CFF; --good: #4FCF89; --bad: #FF7C7C;
+  --der: #6FA1FF; --die: #F4D03F; --das: #FF9640; --none: #A3A8B6; --accent: #B59CFF; --good: #4FCF89; --bad: #FF7C7C;
   color-scheme: dark;
 }
 
@@ -323,6 +323,20 @@ nav a { white-space: nowrap; }
 .seg.link .seg-t { color: var(--muted); font-weight: 500; }
 .seg.link .seg-bar { background: transparent; border-top: 2px dotted var(--line); height: 0; margin-top: 7px; }
 @media (max-width: 460px) { .seg-t { font-size: 1.45rem; } }
+
+/* right / wrong on the card itself */
+.card { position: relative; transition: border-color .2s ease, box-shadow .2s ease; }
+.card.is-ok { border-color: var(--good); box-shadow: 0 0 0 2px color-mix(in srgb, var(--good) 35%, transparent); }
+.card.is-no { border-color: var(--bad); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 35%, transparent); }
+.verdict-badge { position: absolute; top: 10px; right: 12px; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 1.15rem; font-weight: 800; color: var(--surface); background: var(--good); animation: badge-pop .35s ease; }
+.card.is-no .verdict-badge { background: var(--bad); }
+@keyframes badge-pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+
+/* fading English */
+.en-fade.faded { display: none; }
+.peek { border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 12px; font-size: .78rem; font-weight: 600; }
+.peek:hover { color: var(--ink); border-color: var(--muted); }
 
 /* compact answer feedback */
 .result { gap: 10px; }
