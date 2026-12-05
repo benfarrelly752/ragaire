@@ -5,6 +5,7 @@
 </head>
 <body>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Der Die Das Coach</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -42,6 +43,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   background: var(--bg); color: var(--ink);
   font-family: var(--body); font-size: 16px; line-height: 1.5;
@@ -87,7 +89,11 @@ nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink);
   padding: 36px 20px 28px; text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center;
 }
 .prompt-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 700; }
-.noun { font-family: var(--display); font-weight: 700; font-size: clamp(2.2rem, 9vw, 3.6rem); letter-spacing: -0.02em; line-height: 1.1; overflow-wrap: anywhere; }
+.noun { font-family: var(--display); font-weight: 700; font-size: clamp(2.2rem, 9vw, 3.6rem); letter-spacing: -0.02em; line-height: 1.15; max-width: 100%;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: .25em; overflow-wrap: break-word; }
+.noun.long { font-size: clamp(1.8rem, 7.4vw, 3.2rem); }
+.noun.xlong { font-size: clamp(1.5rem, 6.2vw, 2.8rem); }
+.noun > .blank { margin-right: 0; }
 .blank { display: inline-block; min-width: 2.4em; border-bottom: 4px solid var(--line); margin-right: .25em; color: transparent; }
 .blank.filled { border-bottom-color: currentColor; }
 .blank.c-der, .blank.c-die, .blank.c-das { color: inherit; }
@@ -214,7 +220,7 @@ nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink);
 .focus { margin: 0; font-size: .88rem; color: var(--muted); }
 .focus strong { color: var(--ink); }
 .choices { grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); }
-.choice.plain { font-size: 1.25rem; padding: 14px 6px 10px; overflow-wrap: anywhere; }
+.choice.plain { font-size: 1.25rem; padding: 14px 6px 10px; line-height: 1.1; overflow-wrap: normal; word-break: normal; }
 .choice .lab { display: block; }
 .picked { font-weight: 700; color: var(--bad); }
 .hl { color: var(--accent); }
@@ -246,13 +252,50 @@ nav a { white-space: nowrap; }
   nav a { padding: 8px 8px; font-size: .88rem; }
   .choice.plain { font-size: 1.05rem; }
 }
+
+/* ---- phones and touch ---- */
+button, a, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.level select { font-size: 16px; } /* 16px stops iPhones zooming in on tap */
+header > .brand { min-width: 0; }
+.level { min-width: 0; flex-shrink: 1; }
+.level select { max-width: 100%; }
+@media (hover: none) {
+  .choice:hover:not(:disabled) { background: var(--surface); }
+  .choice.plain:hover:not(:disabled) { border-color: var(--line); background: var(--surface); }
+  .speak:hover { color: var(--muted); border-color: var(--line); }
+}
+@media (hover: none) and (pointer: coarse) {
+  .keys, .choice kbd { display: none; }
+  .choice { padding-block: 18px; }
+}
+@media (max-width: 640px) {
+  .wrap { padding-block: 14px calc(100px + env(safe-area-inset-bottom, 0px)); gap: 16px; }
+  .card { padding: 26px 14px 20px; }
+  .next-row .btn {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; border-radius: 0;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+    font-size: 1.1rem; box-shadow: 0 -8px 24px color-mix(in srgb, var(--ink) 18%, transparent);
+  }
+  .verdict { scroll-margin-bottom: 96px; scroll-margin-top: 12px; }
+  .panel { padding: 14px; }
+  .modes button { padding: 7px 14px; }
+}
+@media (max-width: 460px) {
+  .level select { max-width: 7.5rem; padding-inline: 8px; }
+  .lvl-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .brand { font-size: 1.35rem; }
+  header { flex-wrap: nowrap; }
+  .choice.plain { padding-inline: 3px; }
+  .part .t { font-size: 1.15rem; }
+  .sg-pl { font-size: 1.15rem; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
 <div class="wrap">
   <header>
     <div class="brand"><span class="c-der">der</span><span class="c-die">die</span><span class="c-das">das</span> <small>coach</small></div>
-    <label class="level" for="level">Level
+    <label class="level" for="level"><span class="lvl-txt">Level</span>
       <select id="level"></select>
     </label>
   </header>

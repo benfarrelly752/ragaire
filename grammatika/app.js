@@ -28,6 +28,7 @@
     return n;
   }
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const lenClass = (s) => (s.length >= 14 ? " xlong" : s.length >= 11 ? " long" : "");
   const art = (a, text) => el("span", { class: "c-" + (a || "none") }, text);
   const withArt = (w) => el("span", null, art(w.a, w.a), " " + w.w);
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -135,7 +136,7 @@
           el("label", { class: "toggle", for: autoCb.id }, autoCb, " Read the answer out loud"),
           el("label", { class: "toggle", for: skipCb.id }, skipCb, " Go straight on when I'm right")),
         next),
-      el("p", { class: "hint", text: cfg.keysHint }),
+      el("p", { class: "hint keys", text: cfg.keysHint }),
       audioNote);
 
     // ----- choosing questions -----
@@ -213,6 +214,8 @@
 
     function show() {
       answered = false;
+      const top = root.getBoundingClientRect().top;
+      if (top < 0) window.scrollTo({ top: window.scrollY + top - 8 });
       if (mode === "weak" && (!focus || session.n % 8 === 0)) focus = computeWeak();
       current = pickNext();
       result.hidden = true; next.hidden = true;
@@ -271,6 +274,10 @@
       result.hidden = false;
       next.hidden = false;
       next.focus({ preventScroll: true });
+      if (window.matchMedia("(max-width: 640px)").matches) {
+        const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        verdict.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+      }
     }
 
     function sayCurrent() {
@@ -420,7 +427,7 @@
     correct: (w) => w.a,
     card: (w, done) => [
       el("span", { class: "prompt-label", text: "Which article?" }),
-      el("div", { class: "noun" }, el("span", { class: "blank" + (done ? " filled c-" + w.a : ""), text: done ? w.a : "der" }), el("span", { text: w.w })),
+      el("div", { class: "noun" + lenClass(w.w) }, el("span", { class: "blank" + (done ? " filled c-" + w.a : ""), text: done ? w.a : "der" }), el("span", { text: w.w })),
       el("span", { class: "en", text: w.en })],
     sayBefore: (w) => w.w,
     sayAfter: (w) => w.a + " " + w.w,
@@ -526,7 +533,7 @@
     card: (w, done) => [
       el("span", { class: "prompt-label", text: "Which plural?" }),
       el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline", text: " · " + w.en })),
-      el("div", { class: "noun" }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", null, w.w, el("span", { class: "blank short", text: "en" })))],
+      el("div", { class: "noun" + lenClass(w.pl.length > w.w.length + 1 ? w.pl : w.w + "en") }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", null, w.w, el("span", { class: "blank short", text: "en" })))],
     sayBefore: (w) => w.a + " " + w.w,
     sayAfter: (w) => "die " + w.pl,
     answerNode: (w) => el("strong", null, art("die", "die"), " " + w.pl + " (" + PL_LABEL[w.cls] + ")"),
