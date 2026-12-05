@@ -99,8 +99,32 @@
       watchdog = setTimeout(() => { if (!speaking && current === u) { failed = true; changed(); } }, 3000);
     }
 
+    // iPhone: browser speech follows the silent switch. Declaring the page a media
+    // player (Audio Session API, iOS 17+) and playing a tiny silent clip switches the
+    // phone into media playback, which can let speech play in silent mode too.
+    let silentUrl = null;
+    function silentWav() {
+      const n = 2000, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+      const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+      w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt ");
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+      w(36, "data"); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128); // 128 = silence in 8-bit audio
+      return new Blob([buf], { type: "audio/wav" });
+    }
+    function unlock() {
+      try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { /* not supported */ }
+      try {
+        if (!silentUrl) silentUrl = URL.createObjectURL(silentWav());
+        const a = new Audio(silentUrl);
+        a.setAttribute("playsinline", "");
+        const p = a.play(); if (p && p.catch) p.catch(() => {});
+      } catch (e) { /* not supported */ }
+    }
+
     const HELP = {
-      ios: "No sound? Flip the silent switch on the side of your iPhone off (browser speech is muted in silent mode) and turn the volume up. For a better German voice: Settings → Accessibility → Spoken Content → Voices → German.",
+      ios: "No sound? Check Sound is on (top right) and the volume is up. If your iPhone is on silent and you still hear nothing, flip the silent switch off. Better German voice: Settings → Accessibility → Spoken Content → Voices → German.",
       android: "No sound? Turn the media volume up. Still nothing: open Settings, search for \"Text-to-speech\", choose Speech Services by Google, then Install voice data → Deutsch (Deutschland).",
       desktop: "No sound? Open the app in Chrome or Edge, or add German speech in Windows (Settings → Time & language → Speech → Add voices → Deutsch)."
     };
@@ -113,9 +137,11 @@
       help: () => HELP[platform],
       speaking: () => speaking,
       onChange: (f) => listeners.push(f),
+      unlock,
       say(text) {
         if (blocked || !text) return;
         if (synth && (voice || !tts)) {
+          unlock(); // runs inside the tap, which iPhone requires
           try { speakBrowser(text); } catch (e) { failed = true; setSpeaking(false); }
         } else if (tts) {
           tts.speak(text, { language: "de", rate: 0.9 }).catch((e) => {
@@ -135,6 +161,7 @@
   let audioSettled = false;
   setTimeout(() => { audioSettled = true; trainers.forEach((t) => t.updateSpeak()); }, 2500);
 
+  const MUTED_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m22 9-6 6M16 9l6 6"/></svg>';
   const SPEAKER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
 
   // =====================================================================
@@ -163,9 +190,7 @@
     const result = el("div", { class: "feedback result" }); result.hidden = true;
     const next = el("button", { type: "button", class: "btn" }, "Next →"); next.hidden = true;
     next.onclick = () => show();
-    const autoCb = el("input", { type: "checkbox", id: cfg.id + "-auto" });
     const skipCb = el("input", { type: "checkbox", id: cfg.id + "-skip" });
-    autoCb.onchange = () => { store.autoSpeak = autoCb.checked; save(); };
     skipCb.onchange = () => { store.skipRight = skipCb.checked; save(); };
     const audioNote = el("p", { class: "hint audio-help" });
     audioNote.hidden = true;
@@ -174,7 +199,6 @@
       focusLine, quiz, audioNote, choices, result,
       el("div", { class: "next-row" },
         el("div", { class: "toggles" },
-          el("label", { class: "toggle", for: autoCb.id }, autoCb, " Read the answer out loud"),
           el("label", { class: "toggle", for: skipCb.id }, skipCb, " Go straight on when I'm right")),
         next),
       el("p", { class: "hint keys", text: cfg.keysHint }));
@@ -349,20 +373,20 @@
     T.updateSpeak = function () {
       const b = quiz.querySelector(".speak");
       if (b) {
-        b.hidden = !Speech.ready();
+        b.hidden = !Speech.ready() || !store.autoSpeak;
         b.setAttribute("aria-pressed", String(Speech.speaking()));
         b.querySelector(".speak-label").textContent = Speech.speaking() ? "Stop" : (answered && current ? "Listen to " + cfg.sayAfter(current) : "Listen");
       }
       const showHelp = Speech.failed() || (audioSettled && !Speech.hasGerman());
       if (showHelp) audioNote.textContent = Speech.help();
-      audioNote.hidden = !showHelp;
+      audioNote.hidden = !showHelp || !store.autoSpeak;
     };
-    T.syncToggles = () => { autoCb.checked = !!store.autoSpeak; skipCb.checked = !!store.skipRight; };
+    T.syncToggles = () => { skipCb.checked = !!store.skipRight; };
     T.reset = () => { retry = []; recent = []; focus = mode === "weak" ? computeWeak() : null; show(); };
     T.key = function (e) {
       const n = parseInt(e.key, 10);
       if (n >= 1 && n <= choices.children.length && !answered && !choices.hidden) { e.preventDefault(); choices.children[n - 1].click(); return; }
-      if ((e.key === "s" || e.key === "S") && Speech.ready()) { e.preventDefault(); sayCurrent(); return; }
+      if ((e.key === "s" || e.key === "S") && Speech.ready() && store.autoSpeak) { e.preventDefault(); sayCurrent(); return; }
       if ((e.key === "Enter" || e.key === " ") && answered && !next.hidden && e.target.tagName !== "BUTTON" && e.target.tagName !== "INPUT") { e.preventDefault(); show(); }
     };
     T.progress = function () {
@@ -792,6 +816,24 @@
     if (view === "progress") { confirmReset = false; renderProgress(); }
     if (Speech.speaking()) Speech.stop();
   }
+
+  // Sound on/off (header). On: answers are read out and the Listen button shows.
+  const soundBtn = $("#sound-toggle");
+  function renderSound() {
+    const on = !!store.autoSpeak;
+    soundBtn.setAttribute("aria-pressed", String(on));
+    soundBtn.setAttribute("aria-label", on ? "Sound is on. Tap to mute." : "Sound is off. Tap to turn it on.");
+    soundBtn.querySelector(".ico").innerHTML = on ? SPEAKER_SVG : MUTED_SVG;
+    soundBtn.querySelector(".lbl").textContent = on ? "Sound on" : "Sound off";
+    trainers.forEach((t) => t.updateSpeak());
+  }
+  soundBtn.onclick = () => {
+    store.autoSpeak = !store.autoSpeak; save();
+    if (store.autoSpeak) Speech.say("Ton an"); // "sound on": instant check that audio works
+    else Speech.stop();
+    renderSound();
+  };
+  renderSound();
 
   const levelSel = $("#level");
   for (const name in LEVELS) {
