@@ -35,6 +35,7 @@ window.WEAVE = [
   { en: "Which form?", de: "Welche Form?", at: 50 },
   { en: "Type the plural", de: "Schreib den Plural", at: 50 },
   { en: "And the plural?", de: "Und der Plural?", at: 50 },
+  { en: "Article", de: "Artikel", at: 50 },
   { en: "Articles only", de: "Nur Artikel", at: 50 },
   { en: "Plurals only", de: "Nur Plural", at: 50 },
   { en: "Articles", de: "Artikel", at: 50 },
