@@ -1028,64 +1028,78 @@
   // =====================================================================
   function renderRules() {
     const v = $("#rules-view");
-    const list = words();
-    const exFor = (id) => list.filter((w) => w.r === id).slice(0, 4);
+    const list = words(), pitems = pluralItems();
+    // One rule as a compact row: name + how reliable + examples; tap to read the explanation.
+    const ruleRow = (title, sure, examples, text) => el("details", { class: "rrow" },
+      el("summary", null, el("span", { class: "rrow-t", text: title }),
+        sure || examples ? el("span", { class: "rrow-ex" }, sure ? el("span", { class: "pill" }, wv(sure)) : null, sure && examples ? " " : "", examples || "") : null),
+      el("p", { class: "rrow-text", text: text }));
+    const joinEx = (ws, fmt) => ws.flatMap((w, i) => [i ? " · " : "", fmt(w)]);
+    const shortTitle = (t) => t.replace(/\s*→\s*(often\s+)?(der|die|das)$/, "");   // "-ung → die" under the die column is just "-ung"
 
-    // Articles
-    const cols = el("div", { class: "cols" });
+    // ---- der | die | das: article rules, then that gender's plural rules beneath ----
+    const cols = el("div", { class: "rcols" });
     for (const a of ARTICLES) {
-      const col = el("div", { class: "col" }, el("div", { class: "col-head c-" + a, text: a }));
-      for (const id in RULES) {
-        const r = RULES[id];
-        if (r.a !== a) continue;
-        const card = el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("span", { class: "pill", text: r.sure }), el("p", { text: r.text }));
-        const ex = exFor(id);
-        if (ex.length) card.append(el("ul", { class: "examples" }, ex.map((w) => el("li", null, withArt(w)))));
-        col.append(card);
-      }
+      const col = el("section", { class: "rcol" }, el("h3", { class: "rcol-head c-" + a, text: a }));
+      const arts = el("div", { class: "rlist" });
+      Object.keys(RULES).filter((id) => RULES[id].a === a)
+        .map((id) => [id, list.filter((w) => w.r === id)]).filter(([, ws]) => ws.length)
+        .sort((x, y) => y[1].length - x[1].length)
+        .forEach(([id, ws]) => arts.append(ruleRow(shortTitle(RULES[id].title), RULES[id].sure,
+          joinEx(ws.slice(0, 3), (w) => w.w), RULES[id].text)));
+      const groups = {};
+      for (const w of pitems) if (w.a === a) (groups[w.pr] = groups[w.pr] || []).push(w);
+      const plur = el("div", { class: "rlist" });
+      Object.entries(groups).sort((x, y) => y[1].length - x[1].length).forEach(([id, ws]) => {
+        const r = PLURAL_RULES[id];
+        const sample = ws.filter((w) => w.r !== "compound").concat(ws.filter((w) => w.r === "compound")).slice(0, 2);
+        plur.append(ruleRow(r.short || r.title, r.sure, joinEx(sample, (w) => el("span", null, w.w + " → ", el("strong", { text: w.pl }))), r.text));
+      });
+      col.append(el("p", { class: "rsub", text: "Article" }), arts,
+        el("p", { class: "rsub" }, "Plural ", el("span", { class: "rsub-note", text: "· the plural article is always die" })), plur);
       cols.append(col);
     }
-    const comp = el("div", { class: "wide" }, el("h4", { text: "Compound words: the last word decides" }), el("p", { text: RULES.compound.text }),
-      el("ul", { class: "examples" }, list.filter((w) => w.r === "compound").slice(0, 8).map((w) => el("li", null, withArt(w)))));
+
+    // ---- rules for every noun ----
+    const compounds = list.filter((w) => w.r === "compound");
+    const noRule = list.filter((w) => w.r === "none");
     const traps = list.filter((w) => w.note && (w.r === "none" || w.r === "male" || w.r === "time"));
-    const trapBox = el("div", { class: "wide" }, el("h4", { text: "Traps at " + store.level }),
+    const general = el("div", { class: "rcards" },
+      el("div", { class: "rcard" }, el("h4", { text: "Compound words: the last word decides" }), el("p", { text: RULES.compound.text }),
+        el("p", { class: "rrow-ex" }, joinEx(compounds.slice(0, 5), (w) => withArt(w)))),
+      el("div", { class: "rcard" }, el("h4", { text: "No rule: learn the article with the word" }),
+        el("p", { text: noRule.length + " of the " + list.length + " nouns at " + store.level + " follow no rule (der Tisch, das Buch, die Stadt). Say them out loud with the article and picture them in their colour." })));
+    const trapBox = el("details", { class: "rcard traps" }, el("summary", null, el("h4", { text: "Traps at " + store.level + " (" + traps.length + ")" })),
       el("ul", { class: "trap-list" }, traps.map((w) => el("li", null, el("b", null, withArt(w)), ": " + w.note))));
 
-    // Plurals
-    const pitems = pluralItems();
-    const pgrid = el("div", { class: "grid2" });
-    for (const id in PLURAL_RULES) {
-      const r = PLURAL_RULES[id];
-      const ex = pitems.filter((w) => w.pr === id && w.r !== "compound").slice(0, 3);
-      if (!ex.length) continue;
-      pgrid.append(el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("span", { class: "pill", text: r.sure }), el("p", { text: r.text }),
-        el("ul", { class: "examples" }, ex.map((w) => el("li", null, art(w.a, w.a), " " + w.w + " → ", art("die", "die"), " " + w.pl)))));
-    }
-
-    // Verbs
+    // ---- verbs ----
     const sample = [["spielen", "reg"], ["arbeiten", "td"], ["heißen", "s"], ["haben", "haben"], ["sein", "sein"]].map(([inf, type]) => ({ inf, type }));
-    const vt = el("table", { class: "vtable wide-table" }, el("tr", null, el("th"), sample.map((s) => el("th", { text: s.inf }))));
-    for (const s of SLOTS) vt.append(el("tr", null, el("th", { text: SLOT_LABEL[s] }), sample.map((v) => el("td", null, formNode(v, s)))));
-    const vgrid = el("div", { class: "grid2" });
-    for (const id of ["td", "s", "end_ihr", "end_sie", "haben", "sein"]) {
-      const r = VERB_RULES[id];
-      vgrid.append(el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("p", { text: r.text })));
-    }
+    const vt = el("table", { class: "vtable wide-table" }, el("tr", null, el("th"), sample.map((x) => el("th", { text: x.inf }))));
+    for (const sl of SLOTS) vt.append(el("tr", null, el("th", { text: SLOT_LABEL[sl] }), sample.map((x) => el("td", null, formNode(x, sl)))));
+    const vlist = el("div", { class: "rlist rcard" }, ["td", "s", "end_ihr", "end_sie", "haben", "sein"].map((id) => ruleRow(VERB_RULES[id].title, "", null, VERB_RULES[id].text)));
+
+    // ---- Sätze ----
+    const slist = el("div", { class: "rlist rcard" }, Object.values(SATZ_RULES).map((r) => ruleRow(r.title, "", null, r.text)));
+
+    // ---- jump links ----
+    const sec = (id, title) => el("h2", { class: "sec-title", id: "rules-" + id }, title);
+    const jump = el("div", { class: "rjump" }, [["nouns", "der · die · das + plurals"], ["verbs", "Verbs"], ["saetze", "Sätze"]].map(([id, label]) => {
+      const b = el("button", { type: "button", text: label });
+      b.onclick = () => document.getElementById("rules-" + id).scrollIntoView({ block: "start" });
+      return b;
+    }));
 
     v.replaceChildren(
-      el("h2", { class: "sec-title", text: "Articles" }),
-      el("p", { class: "intro", text: "Rules that cover the nouns at " + store.level + ". The pill shows how reliable each rule is. Check the word parts first: endings and the last word of a compound are your best clues." }),
-      cols, comp, trapBox,
-      el("h2", { class: "sec-title", text: "Plurals" }),
-      el("p", { class: "intro", text: "In the plural the article is always die. The ending mostly depends on the singular's gender and how the word ends." }),
-      pgrid,
-      el("h2", { class: "sec-title", text: "Verbs (present tense)" }),
-      el("p", { class: "intro", text: "Take the infinitive, remove -en to get the stem, then add the ending for the person. The highlighted letters are what changes." }),
-      el("div", { class: "table-wrap" }, vt), vgrid,
-      el("h2", { class: "sec-title", text: "Sätze: articles in sentences" }),
-      el("p", { class: "intro", text: "The subject of a sentence uses the normal article (nominative). After es gibt and the object of verbs like haben, möchten, kaufen, suchen and sehen, the accusative is used. In the accusative only der words change." }),
-      satzTable(null),
-      el("div", { class: "grid2" }, Object.values(SATZ_RULES).map((r) => el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("p", { text: r.text })))));
+      jump,
+      sec("nouns", "der · die · das"),
+      el("p", { class: "intro", text: "Each column shows the article rules, then the plural rules for that gender. Tap a rule to see why. Endings and the last word of a compound are your best clues." }),
+      cols, general, trapBox,
+      sec("verbs", "Verbs (present tense)"),
+      el("p", { class: "intro", text: "Take the infinitive, remove -en to get the stem, then add the ending for the person. Highlighted letters are what changes." }),
+      el("div", { class: "table-wrap" }, vt), vlist,
+      sec("saetze", "Sätze: articles in sentences"),
+      el("p", { class: "intro", text: "The subject uses the normal article (nominative). After es gibt, and for the object of haben, möchten, kaufen, suchen and sehen, use the accusative: only der words change." }),
+      satzTable(null), slist);
   }
 
   // =====================================================================
@@ -1132,6 +1146,7 @@
     if (h === "practice") h = "articles";
     view = VIEWS.includes(h) ? h : "articles";
     document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== view; });
+    document.body.dataset.view = view;
     document.querySelectorAll("nav a").forEach((a) => {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });

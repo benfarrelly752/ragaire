@@ -372,6 +372,37 @@ button .wv.is-de, a .wv.is-de, summary .wv.is-de, label .wv.is-de { text-decorat
 .type-form.is-no .type-row { border-color: var(--bad); }
 .type-form.is-ok .check-btn, .type-form.is-no .check-btn, .type-form.is-ok .umlaut-keys, .type-form.is-no .umlaut-keys { display: none; }
 
+/* rules page */
+.rjump { display: flex; flex-wrap: wrap; gap: 8px; }
+.rjump button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: .85rem; }
+.rcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.rcol { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; min-width: 0; }
+.rcol-head { margin: 0 0 2px; font-family: var(--display); font-weight: 800; font-size: 2rem; line-height: 1.1; }
+.rsub { margin: 12px 0 2px; font-size: .68rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 700; }
+.rsub-note { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.rlist { display: flex; flex-direction: column; }
+.rrow + .rrow { border-top: 1px solid var(--line); }
+.rrow > summary { list-style: none; cursor: pointer; padding: 8px 0; display: flex; flex-direction: column; gap: 3px; }
+.rrow > summary::-webkit-details-marker { display: none; }
+.rrow-t { font-family: var(--display); font-weight: 700; font-size: .95rem; }
+.rrow-t::before { content: "▸ "; color: var(--muted); display: inline-block; transition: transform .15s ease; }
+.rrow[open] .rrow-t::before { content: "▾ "; }
+.rrow-ex { font-size: .8rem; color: var(--muted); margin: 0; line-height: 1.5; }
+.rrow-ex .pill { font-size: .66rem; padding: 1px 7px; margin-right: 2px; }
+body[data-view="rules"] .wrap { max-width: 1080px; }
+.rrow-ex strong { color: var(--ink); font-weight: 600; }
+.rrow-text { margin: 0 0 10px; font-size: .88rem; }
+.rcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rcard { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rcard h4 { margin: 0; font-family: var(--display); font-size: 1rem; }
+.rcard p { margin: 0; font-size: .9rem; }
+.rcard.traps > summary { list-style: none; cursor: pointer; }
+.rcard.traps > summary::-webkit-details-marker { display: none; }
+.rcard.traps h4::before { content: "▸ "; color: var(--muted); }
+.rcard.traps[open] h4::before { content: "▾ "; }
+.rcard.rlist { gap: 0; padding-block: 4px; }
+@media (max-width: 640px) { .rcols, .rcards { grid-template-columns: minmax(0, 1fr); } }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
