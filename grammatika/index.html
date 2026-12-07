@@ -413,6 +413,12 @@ body[data-view="rules"] .wrap { max-width: 1080px; }
 .why-stack { display: flex; flex-direction: column; gap: 10px; }
 .nomen-sum { padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 
+.step-results { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: .95rem; }
+.step-res { color: var(--ink); }
+.step-res.ok { color: var(--good); }
+.step-res.no strong { color: var(--bad); }
+.step-res .right-ans { color: var(--good); }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }

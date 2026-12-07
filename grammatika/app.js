@@ -471,8 +471,12 @@
       if (ok && store.skipRight) { setTimeout(show, 650); return; }
       const verdict = el("p", { class: "verdict " + (ok ? "ok" : "no") },
         ok ? el("strong", { text: "✓ Richtig!" }) : el("strong", null, "✗ ", wv("Not quite")),
-        ok ? null : el("span", null, " · ", wv(typeForm ? "you typed" : "you picked"), " ",
-          el("span", { class: "picked", text: steps ? stepPick.filter((p, i) => !stepRes[i]).join(", ") : cfg.choiceText(v) })));
+        ok || steps ? null : el("span", null, " · ", wv(typeForm ? "you typed" : "you picked"), " ", el("span", { class: "picked", text: cfg.choiceText(v) })));
+      // Multi-step cards: say exactly which part was right and which was wrong.
+      if (steps && !ok) verdict.append(el("span", { class: "step-results" }, steps.map((st, i) => el("span", { class: "step-res " + (stepRes[i] ? "ok" : "no") },
+        stepRes[i] ? "✓ " : "✗ ", el("strong", null, wv(cfg.stepLabels ? cfg.stepLabels[i] : "Part " + (i + 1))),
+        stepRes[i] ? null : [": ", wv(i === steps.length - 1 && typeForm ? "you typed" : "you picked"), " ", el("span", { class: "picked", text: stepPick[i] }),
+          " → ", el("strong", { class: "right-ans", text: st.correct(it) })]))));
       const { why, more } = cfg.explain(it, v, ok, stepRes);
       const nodes = [verdict, why];
       if (more.length) nodes.push(el("details", { class: "more" }, el("summary", null, wv(cfg.moreLabel || "More: examples and the full rule")), ...more));
@@ -1082,6 +1086,7 @@
         check: (w, typed) => checkTyped(w.pl, pluralParts(w.w, w.pl).stem, typed) }
     ],
     onStep: (w, i, ok) => bumpScore(i === 0 ? "stats" : "pstats", w, ok),
+    stepLabels: ["Article", "Plural"],
     card: (w, done, how, stepNow, res) => {
       const prompt = stepNow === 0 && !done ? "Which article?" : done ? "Nomen" : how === "type" ? "Type the plural" : "And the plural?";
       const known = done || stepNow > 0;
