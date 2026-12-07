@@ -54,6 +54,7 @@ window.WEAVE = [
   // 100 correct: buttons and links you use now and then
   { en: "Show English", de: "Englisch zeigen", at: 100 },
   { en: "Practise one part", de: "Nur einen Teil üben", at: 100 },
+  { en: "Touch typing", de: "Zehnfingersystem", at: 100 },
   { en: "Go straight on when I'm right", de: "Direkt weiter, wenn richtig", at: 100 },
   { en: "More: examples and the full rule", de: "Mehr: Beispiele und die Regel", at: 100 },
   { en: "More: the whole verb table", de: "Mehr: die ganze Verbtabelle", at: 100 },

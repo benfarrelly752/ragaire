@@ -16,7 +16,7 @@
   // ---------- storage (wrapped: storage can be blocked) ----------
   function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }
-  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, topic: "all", skipRight: false, autoSpeak: true }, load());
+  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, topic: "all", typing: {}, skipRight: false, autoSpeak: true }, load());
 
   // ---------- helpers ----------
   const $ = (s) => document.querySelector(s);
@@ -1141,6 +1141,151 @@
   const trainers = [nomen, articles, plurals, verbs, saetze];
 
   // =====================================================================
+  //  Touch typing (Tippen): type German nouns with their articles
+  // =====================================================================
+  // Keyboard layouts. Each row lists the keys left to right; FINGERS gives the finger per key.
+  const LAYOUTS = {
+    qwerty: { name: "QWERTY (UK / US)", rows: ["1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"],
+      shifted: ["!@#$%^&*()_+", "QWERTYUIOP{}", 'ASDFGHJKL:"', "ZXCVBNM<>?"] },
+    qwertz: { name: "QWERTZ (German)", rows: ["1234567890ß", "qwertzuiopü", "asdfghjklöä", "<yxcvbnm,.-"],
+      shifted: ['!"§$%&/()=?', "QWERTZUIOPÜ", "ASDFGHJKLÖÄ", ">YXCVBNM;:_"] }
+  };
+  // finger per key position: 0-3 = left pinky..index, 4-7 = right index..pinky
+  const FINGERS = {
+    qwerty: [[0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7, 7], [0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7, 7], [0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7], [0, 1, 2, 3, 3, 4, 4, 5, 6, 7]],
+    qwertz: [[0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7], [0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7], [0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 7], [0, 0, 1, 2, 3, 3, 4, 4, 5, 6, 7]]
+  };
+  const FINGER_NAME = ["left pinky", "left ring", "left middle", "left index", "right index", "right middle", "right ring", "right pinky"];
+  const typing = Object.assign({ layout: null, best: 0, miss: {} }, store.typing);
+  store.typing = typing;
+  const UMLAUT_RE = /[äöüÄÖÜß]/;
+  const layoutId = () => typing.layout || "qwerty";
+  // Guess the layout: the browser can say what the Y key types (Chrome, Edge); else go by language.
+  if (!typing.layout) {
+    typing.layout = /^de/i.test(navigator.language || "") ? "qwertz" : "qwerty";
+    try {
+      if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then((m) => {
+        const y = m.get("KeyY");
+        if (y) { typing.layout = y.toLowerCase() === "z" ? "qwertz" : "qwerty"; save(); if (view === "tippen") renderTippen(); }
+      }).catch(() => {});
+    } catch (e) { /* not supported */ }
+  }
+  // Where a character is on the keyboard: row, column, finger, and whether Shift is needed.
+  function keyFor(ch) {
+    if (ch === " ") return { space: true, finger: 4, shift: false };
+    const L = LAYOUTS[layoutId()], F = FINGERS[layoutId()];
+    for (let r = 0; r < L.rows.length; r++) {
+      let c = L.rows[r].indexOf(ch);
+      if (c >= 0) return { r, c, finger: F[r][c], shift: false };
+      c = L.shifted[r].indexOf(ch);
+      if (c >= 0) return { r, c, finger: F[r][c], shift: true };
+    }
+    return null;
+  }
+
+  let tLine = null;   // { text, words: [{a, w, en, start, end}], pos, errs, hadErr: Set, start, typed }
+  let tSession = { lines: 0, chars: 0, errors: 0, best: 0 }, tFlash = false;
+  function newLine() {
+    const pool = topicWords().filter((w) => layoutId() === "qwertz" || !UMLAUT_RE.test(w.w));
+    const picks = shuffle(pool.slice()).slice(0, 5);
+    let text = "", wordsOut = [];
+    picks.forEach((w, i) => {
+      if (i) text += ", ";
+      const start = text.length; text += w.a + " " + w.w;
+      wordsOut.push({ a: w.a, w: w.w, en: w.en, start, end: text.length });
+    });
+    tLine = { text, words: wordsOut, pos: 0, errs: 0, hadErr: new Set(), start: 0 };
+  }
+  const wpmOf = (chars, ms) => (ms > 0 ? Math.round((chars / 5) / (ms / 60000)) : 0);
+
+  function renderTippen() {
+    const v = $("#tippen-view");
+    const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    if (!tLine) newLine();
+    const L = LAYOUTS[layoutId()];
+    const layoutSel = el("select", { id: "tippen-layout", class: "topic-select tippen-layout" },
+      Object.entries(LAYOUTS).map(([id, l]) => el("option", { value: id, text: l.name })));
+    layoutSel.value = layoutId();
+    layoutSel.onchange = () => { typing.layout = layoutSel.value; save(); newLine(); renderTippen(); };
+
+    const chip = el("a", { href: "#themen", class: "topic-chip" }); fillTopicChip(chip);
+    if (!tLine.words.length) {
+      v.replaceChildren(chip, el("div", { class: "card empty" }, el("strong", { text: "No words to type here" }),
+        "This topic has no words for this keyboard (words with ä, ö, ü or ß need the German layout). Pick another topic or switch to QWERTZ."));
+      return;
+    }
+    // the line: typed / current / still to type
+    const line = el("p", { class: "tline", "aria-hidden": "true" });
+    [...tLine.text].forEach((ch, i) => {
+      const cls = i < tLine.pos ? (tLine.hadErr.has(i) ? "t-fixed" : "t-done") : i === tLine.pos ? "t-cur" : "t-todo";
+      const w = tLine.words.find((x) => i >= x.start && i < x.start + x.a.length);
+      line.append(el("span", { class: cls + (w ? " c-" + w.a : ""), text: ch === " " ? " " : ch }));
+    });
+    const hints = el("p", { class: "thints" }, tLine.words.flatMap((w, i) => [i ? " · " : "", el("span", { text: w.en.split(",")[0] })]));
+    // the keyboard
+    const next = tLine.text[tLine.pos], nk = next != null ? keyFor(next) : null;
+    const kb = el("div", { class: "kb", "aria-hidden": "true" });
+    L.rows.forEach((row, r) => {
+      const rowEl = el("div", { class: "kb-row kb-r" + r });
+      if (r === 3) rowEl.append(el("span", { class: "key wide f" + 0 + (nk && nk.shift && nk.finger >= 4 ? " next" : ""), text: "⇧" }));
+      [...row].forEach((ch, c) => {
+        const f = FINGERS[layoutId()][r][c];
+        const isNext = nk && !nk.space && nk.r === r && nk.c === c;
+        rowEl.append(el("span", { class: "key f" + f + (isNext ? " next" : "") + (r === 2 && (c === 3 || c === 6) ? " home" : ""), text: ch === "ß" ? "ß" : ch.toUpperCase() }));
+      });
+      if (r === 3) rowEl.append(el("span", { class: "key wide f" + 7 + (nk && nk.shift && nk.finger < 4 ? " next" : ""), text: "⇧" }));
+      kb.append(rowEl);
+    });
+    kb.append(el("div", { class: "kb-row" }, el("span", { class: "key space f4" + (nk && nk.space ? " next" : ""), text: "space" })));
+    const fingerTip = nk ? (nk.space ? "space: thumb" : (nk.shift ? "Shift with your " + (nk.finger < 4 ? "right" : "left") + " pinky + " : "") + FINGER_NAME[nk.finger]) : "";
+
+    const done = tSession.chars, acc = done + tSession.errors ? Math.round((done / (done + tSession.errors)) * 100) : 100;
+    const live = tLine.start && tLine.pos >= 5 ? wpmOf(tLine.pos, Date.now() - tLine.start) : 0;   // wait for a few keys before showing speed
+    const misses = Object.entries(typing.miss).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const area = el("div", { class: "tbox" + (tFlash ? " t-shake" : ""), tabindex: "0", role: "textbox", "aria-label": "Type the line: " + tLine.text, id: "tippen-box" },
+      line, hints, el("p", { class: "tfinger", text: fingerTip ? "Next: " + (next === " " ? "space" : "“" + next + "”") + " · " + fingerTip : "" }));
+    tFlash = false;
+    v.replaceChildren(...[
+      chip,
+      el("div", { class: "tbar" },
+        el("span", null, el("b", { text: live || "–" }), " wpm · ", el("b", { text: acc + "%" }), " accuracy · best ", el("b", { text: typing.best || "–" }), " wpm"),
+        el("label", { class: "tippen-lbl", for: "tippen-layout" }, "Keyboard ", layoutSel)),
+      touchOnly ? el("p", { class: "audio-help", text: "Touch typing needs a real keyboard. Open this page on a computer, or connect a keyboard to your tablet." }) : null,
+      area, kb,
+      el("p", { class: "hint" }, "Click the line and type. Rest your fingers on the home row (the keys with bumps: F and J). Look at the screen, not your hands." +
+        (layoutId() === "qwerty" ? " Words with ä, ö, ü or ß are skipped on this keyboard." : "")),
+      misses.length ? el("p", { class: "hint" }, "Keys you miss most: ", misses.flatMap(([k, n], i) => [i ? " · " : "", el("b", { text: k === " " ? "space" : k }), " ×" + n])) : null
+    ].filter(Boolean));
+    if (view === "tippen" && !touchOnly) area.focus({ preventScroll: true });
+  }
+
+  // Strict typing: only the right key moves you on; a wrong key flashes and counts as a miss.
+  function tippenKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || !tLine) return;
+    if (e.key === "Tab" || e.key === "Shift" || e.key === "Dead" || e.key.length !== 1) return;
+    e.preventDefault();
+    const expected = tLine.text[tLine.pos];
+    if (expected == null) return;
+    if (!tLine.start) tLine.start = Date.now();
+    if (e.key === expected) {
+      tLine.pos++; tSession.chars++;
+      const w = tLine.words.find((x) => x.end === tLine.pos);
+      if (w && store.autoSpeak) Speech.say(w.a + " " + w.w);
+      if (tLine.pos >= tLine.text.length) {
+        const wpm = wpmOf(tLine.text.length, Date.now() - tLine.start);
+        if (wpm > (typing.best || 0) && wpm <= 220) typing.best = wpm;   // ignore impossible speeds (pasted or stuck keys)
+        tSession.lines++; save();
+        newLine();
+      }
+    } else {
+      tSession.errors++; tLine.hadErr.add(tLine.pos);
+      typing.miss[expected] = (typing.miss[expected] || 0) + 1; save();
+      tFlash = true;   // the next render shakes the box
+    }
+    renderTippen();
+  }
+
+  // =====================================================================
   //  Topic tree (Themen): picture tiles on a zigzag path
   // =====================================================================
   const ART = window.TOPIC_ART || {};
@@ -1270,7 +1415,7 @@
     } else {
       const yes = el("button", { type: "button", class: "btn danger", text: "Yes, delete my progress" });
       const no = el("button", { type: "button", class: "btn ghost", text: "Cancel" });
-      yes.onclick = () => { store.stats = {}; store.pstats = {}; store.vstats = {}; store.sstats = {}; store.nstats = {}; store.totalRight = 0; save(); trainers.forEach((t) => t.reset()); confirmReset = false; renderProgress(); };
+      yes.onclick = () => { store.stats = {}; store.pstats = {}; store.vstats = {}; store.sstats = {}; store.nstats = {}; store.totalRight = 0; typing.best = 0; typing.miss = {}; save(); trainers.forEach((t) => t.reset()); confirmReset = false; renderProgress(); };
       no.onclick = () => { confirmReset = false; renderProgress(); };
       reset.append(el("span", { class: "hint", text: "This clears every score on this device." }), yes, no);
     }
@@ -1293,13 +1438,13 @@
   // =====================================================================
   //  Routing and wiring
   // =====================================================================
-  const VIEWS = ["nomen", "articles", "plurals", "themen", "verbs", "saetze", "rules", "progress"];
+  const VIEWS = ["nomen", "articles", "plurals", "themen", "tippen", "verbs", "saetze", "rules", "progress"];
   let view = "nomen";
   function route() {
     let h = location.hash.slice(1);
     if (h === "practice") h = "nomen";
     view = VIEWS.includes(h) ? h : "nomen";
-    const tab = ["articles", "plurals", "themen"].includes(view) ? "nomen" : view;   // these pages live under Nomen
+    const tab = ["articles", "plurals", "themen", "tippen"].includes(view) ? "nomen" : view;   // these pages live under Nomen
     document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== view; });
     document.body.dataset.view = view;
     document.querySelectorAll("nav a").forEach((a) => {
@@ -1308,6 +1453,7 @@
     trainers.forEach((t) => t.syncToggles());
     if (view === "rules") renderRules();
     if (view === "themen") renderThemen();
+    if (view === "tippen") { newLine(); renderTippen(); }
     if (view === "progress") { confirmReset = false; renderProgress(); }
     if (Speech.speaking()) Speech.stop();
   }
@@ -1347,6 +1493,7 @@
   levelSel.onchange = () => { store.level = levelSel.value; save(); trainers.forEach((t) => t.reset()); route(); };
 
   document.addEventListener("keydown", (e) => {
+    if (view === "tippen") { if (e.target.tagName !== "SELECT") tippenKey(e); return; }
     if (e.target.tagName === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = { nomen, articles, plurals, verbs, saetze }[view];
     if (t) t.key(e);

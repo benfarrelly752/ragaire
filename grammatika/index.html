@@ -468,6 +468,36 @@ body[data-view="rules"] .wrap { max-width: 1080px; }
 }
 @media (prefers-reduced-motion: reduce) { .tree-node { transform: none !important; } }
 
+/* touch typing */
+.tbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: .9rem; color: var(--muted); }
+.tbar b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.tippen-lbl { display: flex; align-items: center; gap: 8px; font-size: .85rem; }
+.tippen-layout { flex: none; width: auto; padding: 6px 8px; }
+.tbox { background: var(--surface); border: 2px solid var(--line); border-radius: 14px; padding: 18px 16px 14px; outline: none; cursor: text; }
+.tbox:focus { border-color: var(--accent); }
+.tline { margin: 0; font-family: var(--display); font-size: clamp(1.3rem, 3.4vw, 1.9rem); line-height: 1.5; letter-spacing: .02em; word-break: break-word; }
+.tline .t-todo { color: var(--muted); }
+.tline .t-todo.c-der, .tline .t-todo.c-die, .tline .t-todo.c-das { opacity: .75; }
+.tline .t-done.c-der { color: var(--der); } .tline .t-done.c-die { color: var(--die); } .tline .t-done.c-das { color: var(--das); }
+.tline .t-done { color: var(--ink); }
+.tline .t-fixed { color: var(--bad); }
+.tline .t-cur { color: var(--ink); background: color-mix(in srgb, var(--accent) 30%, transparent); border-bottom: 3px solid var(--accent); border-radius: 2px; }
+.thints { margin: 6px 0 0; font-size: .82rem; color: var(--muted); }
+.tfinger { margin: 8px 0 0; font-size: .85rem; color: var(--ink); min-height: 1.3em; }
+.t-shake { animation: t-shake .25s ease; border-color: var(--bad); }
+@keyframes t-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.kb { display: flex; flex-direction: column; gap: 5px; align-items: center; user-select: none; }
+.kb-row { display: flex; gap: 5px; }
+.kb-r1 { margin-left: 18px; } .kb-r2 { margin-left: 30px; } .kb-r3 { margin-left: 0; }
+.key { --f: var(--line); width: 34px; height: 34px; display: grid; place-items: center; border-radius: 7px; font: 600 .8rem var(--body);
+  color: var(--ink); background: color-mix(in srgb, var(--f) 22%, var(--surface)); border: 1px solid color-mix(in srgb, var(--f) 55%, var(--line)); }
+.key.wide { width: 52px; } .key.space { width: 240px; font-size: .72rem; color: var(--muted); }
+.key.home { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--ink) 35%, transparent); }
+.key.next { background: var(--f); color: var(--surface); transform: translateY(-2px); box-shadow: 0 0 0 3px color-mix(in srgb, var(--f) 45%, transparent); }
+.key.f0, .key.f7 { --f: #8E7CC3; } .key.f1, .key.f6 { --f: #4FA3A5; } .key.f2, .key.f5 { --f: #C7A245; } .key.f3, .key.f4 { --f: #D9776A; }
+@media (max-width: 560px) { .kb, .kb-row { gap: 4px; } .key { width: 21px; height: 27px; font-size: .64rem; border-radius: 5px; } .key.wide { width: 30px; } .key.space { width: 140px; } .kb-r1 { margin-left: 6px; } .kb-r2 { margin-left: 12px; } }
+@media (prefers-reduced-motion: reduce) { .t-shake { animation: none; } .key.next { transform: none; } }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
@@ -549,7 +579,8 @@ header > .brand { min-width: 0; }
   <main data-panel="nomen">
     <p class="parts-links"><span data-weave="Practise one part">Practise one part</span>:
       <a href="#articles"><span data-weave="Articles only">Articles only</span></a> ·
-      <a href="#plurals"><span data-weave="Plurals only">Plurals only</span></a></p>
+      <a href="#plurals"><span data-weave="Plurals only">Plurals only</span></a> ·
+      <a href="#tippen"><span data-weave="Touch typing">Touch typing</span></a></p>
     <div class="feedback trainer" id="tr-nomen"></div>
   </main>
   <main data-panel="articles" hidden>
@@ -559,6 +590,10 @@ header > .brand { min-width: 0; }
   <main data-panel="verbs" hidden><div class="feedback trainer" id="tr-verbs"></div></main>
   <main data-panel="saetze" hidden><div class="feedback trainer" id="tr-saetze"></div></main>
   <main data-panel="rules" hidden><div class="feedback" id="rules-view"></div></main>
+  <main data-panel="tippen" hidden>
+    <p class="parts-links"><a href="#nomen">← Nomen</a> · <span data-weave="Touch typing">Touch typing</span></p>
+    <div class="feedback" id="tippen-view"></div>
+  </main>
   <main data-panel="themen" hidden>
     <p class="parts-links"><a href="#nomen">← Nomen</a></p>
     <div class="feedback" id="themen-view"></div>
