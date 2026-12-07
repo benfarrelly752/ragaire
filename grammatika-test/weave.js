@@ -27,6 +27,9 @@ window.WEAVE = [
   { en: "Weakest", de: "Schwächste", at: 25 },
   { en: "Check", de: "Prüfen", at: 25 },
   { en: "Topic", de: "Thema", at: 25 },
+  { en: "Topics", de: "Themen", at: 25 },
+  { en: "Change", de: "Ändern", at: 25 },
+  { en: "mastered", de: "gelernt", at: 50 },
   { en: "Type", de: "Schreiben", at: 25 },
   { en: "you typed", de: "du hast geschrieben", at: 25 },
 

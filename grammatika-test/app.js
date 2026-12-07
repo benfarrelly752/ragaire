@@ -245,13 +245,9 @@
     skipCb.onchange = () => { store.skipRight = skipCb.checked; save(); };
     const audioNote = el("p", { class: "hint audio-help" });
     audioNote.hidden = true;
-    if (cfg.topics) {
-      const sel = el("select", { id: cfg.id + "-topic", class: "topic-select", "data-topic": "" },
-        el("option", { value: "all", text: "All topics" }), TOPICS.map((t) => el("option", { value: t.id, text: t.name })));
-      sel.value = store.topic;
-      sel.onchange = () => setTopic(sel.value);
-      root.append(el("label", { class: "topic-row", for: sel.id }, el("span", { class: "topic-lbl" }, wv("Topic")), sel));
-    }
+    // Noun trainers: a chip with the current topic's picture; it opens the topic tree.
+    const topicChip = cfg.topics ? el("a", { href: "#themen", class: "topic-chip" }) : null;
+    if (topicChip) root.append(topicChip);
     root.append(
       el("div", { class: "strip" }, tally, modes),
       focusLine, quiz, audioNote, choices, result,
@@ -504,6 +500,7 @@
     }
 
     function renderTally() {
+      if (topicChip) fillTopicChip(topicChip);
       const items = cfg.items();
       const misses = items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; }).length;
       modeBtns.all.replaceChildren(wv("All"));
@@ -1144,6 +1141,43 @@
   const trainers = [nomen, articles, plurals, verbs, saetze];
 
   // =====================================================================
+  //  Topic tree (Themen): picture tiles on a zigzag path
+  // =====================================================================
+  const ART = window.TOPIC_ART || {};
+  const ALL_TOPIC = { id: "all", name: "All topics", en: "every noun at this level" };
+  const topicById = (id) => TOPICS.find((t) => t.id === id) || ALL_TOPIC;
+  function topicMastery(t) {
+    const set = t.id === "all" ? null : new Set(t.words);
+    const list = words().filter((w) => !set || set.has(w.w));
+    return [list.filter((w) => (store.stats[w.w] || {}).s >= MASTERED).length, list.length];
+  }
+  function artNode(id, cls) { const a = el("span", { class: cls, "aria-hidden": "true" }); a.innerHTML = ART[id] || ""; return a; }
+  function fillTopicChip(chip) {
+    const t = topicById(store.topic);
+    chip.replaceChildren(artNode(t.id, "chip-art"),
+      el("span", { class: "chip-text" }, el("span", { class: "chip-lbl" }, wv("Topic")), el("strong", { text: t.name })),
+      el("span", { class: "chip-go" }, wv("Change"), " ›"));
+  }
+  function renderThemen() {
+    const nodes = [ALL_TOPIC].concat(TOPICS);
+    const path = el("ol", { class: "tree" }, nodes.map((t, i) => {
+      const [m, n] = topicMastery(t);
+      const cur = store.topic === t.id;
+      const b = el("button", { type: "button", class: "tree-node" + (cur ? " is-current" : ""), "aria-pressed": String(cur) },
+        artNode(t.id, "tree-art"),
+        el("span", { class: "tree-text" }, el("strong", { class: "tree-name", text: t.name }), el("span", { class: "tree-en", text: t.en }),
+          el("span", { class: "tree-bar" }, el("span", { style: "width:" + (n ? Math.round((m / n) * 100) : 0) + "%" })),
+          el("span", { class: "tree-count" }, m + " / " + n + " ", wv("mastered"))));
+      b.onclick = () => { setTopic(t.id); location.hash = "nomen"; };
+      return el("li", { class: "tree-step " + (i % 2 ? "right" : "left") }, b);
+    }));
+    $("#themen-view").replaceChildren(
+      el("h2", { class: "sec-title themen-title" }, wv("Topics")),
+      el("p", { class: "intro", text: "Pick a topic to practise. Kapitel 1–4 follow Netzwerk neu A1.1. The bar shows how many of its nouns you've mastered (article right 3 times in a row)." }),
+      path);
+  }
+
+  // =====================================================================
   //  Rules page
   // =====================================================================
   function renderRules() {
@@ -1259,13 +1293,13 @@
   // =====================================================================
   //  Routing and wiring
   // =====================================================================
-  const VIEWS = ["nomen", "articles", "plurals", "verbs", "saetze", "rules", "progress"];
+  const VIEWS = ["nomen", "articles", "plurals", "themen", "verbs", "saetze", "rules", "progress"];
   let view = "nomen";
   function route() {
     let h = location.hash.slice(1);
     if (h === "practice") h = "nomen";
     view = VIEWS.includes(h) ? h : "nomen";
-    const tab = view === "articles" || view === "plurals" ? "nomen" : view;   // practise-one-part pages live under Nomen
+    const tab = ["articles", "plurals", "themen"].includes(view) ? "nomen" : view;   // these pages live under Nomen
     document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== view; });
     document.body.dataset.view = view;
     document.querySelectorAll("nav a").forEach((a) => {
@@ -1273,6 +1307,7 @@
     });
     trainers.forEach((t) => t.syncToggles());
     if (view === "rules") renderRules();
+    if (view === "themen") renderThemen();
     if (view === "progress") { confirmReset = false; renderProgress(); }
     if (Speech.speaking()) Speech.stop();
   }
@@ -1307,7 +1342,6 @@
   // One topic for all noun trainers; every picker shows the same choice.
   function setTopic(id) {
     store.topic = id; save();
-    document.querySelectorAll(".topic-select").forEach((sel) => { sel.value = id; });
     trainers.forEach((t) => { if (t.cfg.topics) t.reset(); });
   }
   levelSel.onchange = () => { store.level = levelSel.value; save(); trainers.forEach((t) => t.reset()); route(); };
