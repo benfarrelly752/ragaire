@@ -10,6 +10,7 @@
   const STORE_KEY = "derdiedas-coach-v1" + (TEST ? "-test" : "");
   const ARTICLES = ["der", "die", "das"];
   const RETRY_GAP = 3;   // a missed question comes back after this many others
+  const TYPE_GAP = 6;    // a word picked right from options comes back to be typed after this many
   const MASTERED = 3;    // right this many times in a row = mastered
 
   // ---------- storage (wrapped: storage can be blocked) ----------
@@ -224,7 +225,7 @@
     const tally = el("span");
     const modes = el("div", { class: "modes", role: "group", "aria-label": "Which questions" });
     const modeBtns = {};
-    [["all", "All"], ["weak", "Weakest"], ["miss", "Mistakes"]].forEach(([m, label]) => {
+    [["all", "All"], ["weak", "Weakest"], ["miss", "Mistakes"], ...(cfg.check ? [["type", "Type"]] : [])].forEach(([m, label]) => {
       const b = el("button", { type: "button", "aria-pressed": String(m === "all") }, wv(label));
       b.onclick = () => setMode(m);
       modeBtns[m] = b; modes.append(b);
@@ -285,15 +286,18 @@
     function pool() {
       const items = cfg.items();
       if (mode === "miss") return items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; });
-      if (mode === "weak") return focus ? focus.items : [];
+      if (mode === "weak") return focus ? focus.items : [];   // "type" uses every item, like "all"
       return items;
     }
 
+    let lastWasRetry = false;
     function pickNext() {
+      // Due repeats (mistakes, words to type) come back mixed with new words, not in one block.
       const due = retry.findIndex((r) => r.due <= session.n);
-      if (due >= 0) return retry.splice(due, 1)[0].it;
       const all = pool();
       let list = all.filter((it) => !recent.includes(cfg.key(it)) && !retry.some((r) => r.it === it));
+      if (due >= 0 && (!lastWasRetry || !list.length)) { lastWasRetry = true; return retry.splice(due, 1)[0].it; }
+      lastWasRetry = false;
       if (!list.length) list = all;
       if (!list.length) return null;
       const total = list.reduce((t, it) => t + weight(it), 0);
@@ -388,7 +392,7 @@
         renderTally();
         return;
       }
-      inputMode = cfg.inputMode ? cfg.inputMode(current, stat(current)) : "choose";
+      inputMode = mode === "type" ? "type" : cfg.inputMode ? cfg.inputMode(current, stat(current)) : "choose";
       typeForm = typeInput = null;
       choices.classList.toggle("typing", inputMode === "type");
       if (inputMode === "type") choices.replaceChildren(buildTypeForm());
@@ -415,6 +419,8 @@
       const it = current, right = cfg.correct(it), ok = v === right;
       const s = Object.assign({ c: 0, x: 0, s: 0 }, bucket()[cfg.key(it)]);
       if (ok) { s.c++; s.s++; } else { s.x++; s.s = 0; retry.push({ it, due: session.n + 1 + RETRY_GAP }); }
+      // Picked right from the options? Bring the word back soon as a typing card (choose → type).
+      if (ok && inputMode === "choose" && cfg.inputMode && mode !== "type") retry.push({ it, due: session.n + 1 + TYPE_GAP });
       bucket()[cfg.key(it)] = s; save();
       session.n++; newBest = false;
       if (ok) { countRight(); session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
@@ -461,6 +467,7 @@
       modeBtns.all.replaceChildren(wv("All"));
       modeBtns.weak.replaceChildren(wv("Weakest"));
       modeBtns.miss.replaceChildren(wv("Mistakes"), " (" + misses + ")");
+      if (modeBtns.type) modeBtns.type.replaceChildren(wv("Type"));
       next.replaceChildren(wv("Next"), " →");
       skipTxt.replaceChildren(wv("Go straight on when I'm right"));
       tally.replaceChildren(el("b", { text: session.n }), " ", wv("answered"), " · ", el("b", { text: session.right }), " ", wv("right"), " · ", wv("streak"), " ", el("b", { text: session.streak }),
@@ -793,8 +800,8 @@
   const plurals = Trainer({
     id: "plurals", bucket: "pstats", title: "Plurals", unit: "words",
     keysHint: "Keys: 1–3 pick the plural (or type it and press Enter), S = listen, Enter = next.",
-    // New and shaky words: choose from 3. After 2 right in a row: type the plural yourself.
-    inputMode: (w, st) => (st.s >= 2 ? "type" : "choose"),
+    // New words, and words you just got wrong: choose from 3. Once you've got one right: type it.
+    inputMode: (w, st) => (st.s >= 1 ? "type" : "choose"),
     typePrefix: () => "die",
     check: (w, typed) => checkTyped(w.pl, pluralParts(w.w, w.pl).stem, typed),
     items: pluralItems,

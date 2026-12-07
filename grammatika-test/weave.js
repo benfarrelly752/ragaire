@@ -26,6 +26,7 @@ window.WEAVE = [
   { en: "Mistakes", de: "Fehler", at: 25 },
   { en: "Weakest", de: "Schwächste", at: 25 },
   { en: "Check", de: "Prüfen", at: 25 },
+  { en: "Type", de: "Schreiben", at: 25 },
   { en: "you typed", de: "du hast geschrieben", at: 25 },
 
   // 50 correct: questions, tabs and the header
