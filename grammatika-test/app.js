@@ -217,6 +217,7 @@
     const stat = (it) => bucket()[cfg.key(it)] || { c: 0, x: 0, s: 0 };
     const T = { cfg, stat };
     let mode = "all", current = null, answered = false, focus = null;
+    let inputMode = "choose", typeForm = null, typeInput = null;   // "type": the learner writes the answer
     let session = { n: 0, right: 0, streak: 0, best: 0 }, recent = [], retry = [], newBest = false;
 
     // ----- DOM -----
@@ -313,7 +314,7 @@
     // ----- showing a question -----
     const FADE_AT = 3; // right this many times in a row → the English hint is hidden
     function renderCard(ok) {
-      const card = el("div", { class: "card" + (ok === true ? " is-ok" : ok === false ? " is-no" : "") }, cfg.card(current, answered));
+      const card = el("div", { class: "card" + (ok === true ? " is-ok" : ok === false ? " is-no" : "") }, cfg.card(current, answered, inputMode));
       if (ok !== undefined) card.prepend(el("span", { class: "verdict-badge", "aria-hidden": "true", text: ok ? "✓" : "✗" }));
       // Fading English: once you know the word, hide the translation; you can still peek.
       if (!answered && stat(current).s >= FADE_AT) {
@@ -331,6 +332,40 @@
       card.append(sp);
       quiz.replaceChildren(card);
       T.updateSpeak();
+    }
+
+    // Typing mode: an input, ä ö ü ß keys and a Check button.
+    function buildTypeForm() {
+      const input = el("input", { type: "text", id: cfg.id + "-type", class: "type-in", autocomplete: "off", autocorrect: "off",
+        autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", "aria-label": "Your answer" });
+      const hint = el("p", { class: "type-hint", role: "status" });
+      const keys = el("div", { class: "umlaut-keys" }, ["ä", "ö", "ü", "ß"].map((ch) => {
+        const k = el("button", { type: "button", "aria-label": "Type " + ch, text: ch });
+        k.onmousedown = (e) => e.preventDefault();   // keep the cursor in the input
+        k.onclick = () => {
+          const a = input.selectionStart ?? input.value.length, b = input.selectionEnd ?? a;
+          input.value = input.value.slice(0, a) + ch + input.value.slice(b);
+          input.focus(); input.setSelectionRange(a + 1, a + 1);
+        };
+        return k;
+      }));
+      const check = el("button", { type: "submit", class: "btn check-btn" }, wv("Check"));
+      let almostUsed = false;
+      const form = el("form", { class: "type-form", autocomplete: "off" },
+        el("label", { class: "type-row", for: input.id }, cfg.typePrefix ? el("span", { class: "type-art", text: cfg.typePrefix(current) }) : null, input),
+        keys, el("div", { class: "type-actions" }, hint, check));
+      input.oninput = () => { hint.textContent = ""; };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        if (answered) return;
+        const v = input.value.trim();
+        if (!v) { hint.textContent = "Type your answer first."; input.focus(); return; }
+        const res = cfg.check(current, v);
+        if (res === "almost" && !almostUsed) { almostUsed = true; hint.textContent = "Almost: one letter in the stem is off. Try again."; input.focus(); return; }
+        answer(res === "right" ? cfg.correct(current) : v);
+      };
+      typeForm = form; typeInput = input;
+      return form;
     }
 
     function show() {
@@ -353,16 +388,23 @@
         renderTally();
         return;
       }
-      const opts = cfg.choices(current);
-      choices.style.setProperty("--cols", cfg.cols ? cfg.cols(opts.length) : opts.length);
-      choices.replaceChildren(...opts.map((o, i) => {
-        const b = el("button", { type: "button", class: "choice" + (o.a ? "" : " plain"), "data-v": o.v }, el("span", { class: "lab", text: o.label }), el("kbd", { text: String(i + 1) }));
-        if (o.a) b.setAttribute("data-a", o.a);
-        b.onclick = () => answer(o.v);
-        return b;
-      }));
+      inputMode = cfg.inputMode ? cfg.inputMode(current, stat(current)) : "choose";
+      typeForm = typeInput = null;
+      choices.classList.toggle("typing", inputMode === "type");
+      if (inputMode === "type") choices.replaceChildren(buildTypeForm());
+      else {
+        const opts = cfg.choices(current);
+        choices.style.setProperty("--cols", cfg.cols ? cfg.cols(opts.length) : opts.length);
+        choices.replaceChildren(...opts.map((o, i) => {
+          const b = el("button", { type: "button", class: "choice" + (o.a ? "" : " plain"), "data-v": o.v }, el("span", { class: "lab", text: o.label }), el("kbd", { text: String(i + 1) }));
+          if (o.a) b.setAttribute("data-a", o.a);
+          b.onclick = () => answer(o.v);
+          return b;
+        }));
+      }
       choices.hidden = false;
       renderCard();
+      if (typeInput) typeInput.focus({ preventScroll: true });
       recent.push(cfg.key(current)); if (recent.length > 6) recent.shift();
       renderTally();
     }
@@ -377,7 +419,10 @@
       session.n++; newBest = false;
       if (ok) { countRight(); session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
 
-      for (const b of choices.children) {
+      if (typeForm) {
+        typeForm.classList.add(ok ? "is-ok" : "is-no");
+        typeForm.querySelectorAll("input, button").forEach((n) => { n.disabled = true; });
+      } else for (const b of choices.children) {
         b.disabled = true;
         if (b.dataset.v === right) b.classList.add("is-right");
         else if (b.dataset.v === v) b.classList.add("is-wrong");
@@ -390,7 +435,7 @@
       if (ok && store.skipRight) { setTimeout(show, 650); return; }
       const verdict = el("p", { class: "verdict " + (ok ? "ok" : "no") },
         ok ? el("strong", { text: "✓ Richtig!" }) : el("strong", null, "✗ ", wv("Not quite")),
-        ok ? null : el("span", null, " · ", wv("you picked"), " ", el("span", { class: "picked", text: cfg.choiceText(v) })));
+        ok ? null : el("span", null, " · ", wv(typeForm ? "you typed" : "you picked"), " ", el("span", { class: "picked", text: cfg.choiceText(v) })));
       const { why, more } = cfg.explain(it, v, ok);
       const nodes = [verdict, why];
       if (more.length) nodes.push(el("details", { class: "more" }, el("summary", null, wv(cfg.moreLabel || "More: examples and the full rule")), ...more));
@@ -446,6 +491,7 @@
     T.refresh = () => { renderTally(); if (current) renderCard(answered ? undefined : undefined); };
     T.reset = () => { retry = []; recent = []; focus = mode === "weak" ? computeWeak() : null; show(); };
     T.key = function (e) {
+      if (e.target.tagName === "INPUT" && e.target.type === "text") return;   // typing an answer: Enter submits the form
       const n = parseInt(e.key, 10);
       if (n >= 1 && n <= choices.children.length && !answered && !choices.hidden) { e.preventDefault(); choices.children[n - 1].click(); return; }
       if ((e.key === "s" || e.key === "S") && Speech.ready() && store.autoSpeak) { e.preventDefault(); sayCurrent(); return; }
@@ -645,14 +691,50 @@
       return [sg, plusS, sg + "e", /en$/.test(sg) ? null : sg + "n", u];                           // Lehrer, Apfel, Kuchen
     return [sg + "e", sg + "en", plusS, sg + "er", sg, u && u + "e", u && u + "er"];              // Tisch, Stuhl, Buch, Hotel
   }
-  // 4 options (3 when a word has few believable mistakes), shuffled.
+  // The umlaut trap: the right plural without its umlaut (Stühle → Stuhle),
+  // or an umlaut it doesn't have (Hunde → Hünde). Only for words where German could umlaut.
+  function toggleUmlautPlural(w) {
+    if (/[aiouyé]$/i.test(w.w) || /e$/.test(w.w)) return null;
+    const { stem, um, ending, replaced } = pluralParts(w.w, w.pl);
+    if (replaced) return null;
+    if (um >= 0) return stem.slice(0, um) + UML[stem[um]] + stem.slice(um + 1) + ending;
+    const u = umlautOf(w.w);
+    return u && w.pl.startsWith(w.w) ? u + w.pl.slice(w.w.length) : null;
+  }
+  // Believable mistakes only, most likely first: the umlaut trap, "no change", then a typical wrong ending.
+  function pluralBelievable(w) {
+    const sg = w.w, forms = [toggleUmlautPlural(w), sg];
+    if (/[aiouyé]$/i.test(sg)) forms.push(sg + "en");                                   // Auto → Autoen
+    else if (/in$/.test(sg)) forms.push(sg + "en");                                     // Lehrerin → Lehrerinen
+    else if (/um$/.test(sg)) forms.push(sg + "s");                                      // Museum → Museums
+    else if (/e$/.test(sg)) forms.push(sg + "s");                                       // Lampe → Lampes
+    forms.push(...pluralWrongForms(sg).filter((f) => f && f.startsWith(sg)));          // fallbacks: Tischs, Tischer
+    return forms;
+  }
+  // 3 options: the real plural + the 2 most believable mistakes, shuffled.
   function pluralOptions(w) {
     // never offer another real plural form: the "-n" form after "mit den" (Tischen, Lehrern) is one
     const avoid = new Set([w.pl, w.pl + "n", ...(PL_ALSO_RIGHT[w.w] || [])]);
-    const wrong = [...new Set(pluralWrongForms(w.w))].filter((f) => f && !avoid.has(f) && !PL_AVOID.has(f));
-    const picks = shuffle(wrong).slice(0, 3);
-    return shuffle([w.pl, ...picks]).map((f) => ({ v: f, label: f }));
+    const wrong = [...new Set(pluralBelievable(w))].filter((f) => f && !avoid.has(f) && !PL_AVOID.has(f));
+    return shuffle([w.pl, ...wrong.slice(0, 2)]).map((f) => ({ v: f, label: f }));
   }
+
+  // Typed answers: case doesn't matter; ae/oe/ue/ss count as ä/ö/ü/ß; "die" may be typed too.
+  const normDe = (x) => x.trim().toLowerCase().replace(/^die\s+/, "")
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+  // "almost" only for a slip inside the stem (one wrong or two swapped letters). A wrong ending
+  // or a missing umlaut is the grammar being learned, so those always count as wrong.
+  function checkTyped(target, stem, typed) {
+    const a = normDe(typed), b = normDe(target);
+    if (a === b) return "right";
+    const n = normDe(stem).length;
+    if (a.length !== b.length) return "wrong";
+    const diff = [...b].map((c, i) => (c !== a[i] ? i : -1)).filter((i) => i >= 0);
+    if (diff.length === 1 && diff[0] < n - 1) return "almost";
+    if (diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]] && diff[1] < n - 1) return "almost";
+    return "wrong";
+  }
+
   // How the plural is made, in words: "umlaut + -e", "-um → -en", "no change"
   function pluralPattern(w) {
     const { um, ending, replaced } = pluralParts(w.w, w.pl);
@@ -710,7 +792,11 @@
 
   const plurals = Trainer({
     id: "plurals", bucket: "pstats", title: "Plurals", unit: "words",
-    keysHint: "Keys: 1–4 pick the plural, S = listen, Enter = next.",
+    keysHint: "Keys: 1–3 pick the plural (or type it and press Enter), S = listen, Enter = next.",
+    // New and shaky words: choose from 3. After 2 right in a row: type the plural yourself.
+    inputMode: (w, st) => (st.s >= 2 ? "type" : "choose"),
+    typePrefix: () => "die",
+    check: (w, typed) => checkTyped(w.pl, pluralParts(w.w, w.pl).stem, typed),
     items: pluralItems,
     key: (w) => w.w,
     ruleId: (w) => w.pr,
@@ -719,10 +805,11 @@
     choices: pluralOptions,
     cols: () => 2,
     correct: (w) => w.pl,
-    card: (w, done) => [
-      el("span", { class: "prompt-label" }, wv("Which plural?")),
+    card: (w, done, how) => [
+      el("span", { class: "prompt-label" }, wv(how === "type" && !done ? "Type the plural" : "Which plural?")),
       el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline en-fade", text: " · " + w.en })),
-      el("div", { class: "noun" + lenClass(w.pl) }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", { class: "blank", "aria-label": "gap", text: "Plural" }))],
+      how === "type" && !done ? null :   // when typing, the answer box below is the gap
+        el("div", { class: "noun" + lenClass(w.pl) }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", { class: "blank", "aria-label": "gap", text: "Plural" }))],
     sayBefore: (w) => w.a + " " + w.w,
     sayAfter: (w) => "die " + w.pl,
     answerNode: (w) => el("span", null, el("strong", null, art("die", "die"), " " + w.pl), " (" + pluralPattern(w) + ")"),

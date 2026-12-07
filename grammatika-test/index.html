@@ -356,6 +356,22 @@ button .wv.is-de, a .wv.is-de, summary .wv.is-de, label .wv.is-de { text-decorat
 /* plural options: real words, two per row; a lone last option spans both columns */
 #tr-plurals .choices > .choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
+/* typing an answer */
+.choices.typing { display: block; }
+.type-form { display: flex; flex-direction: column; gap: 10px; }
+.type-row { display: flex; align-items: baseline; gap: 10px; background: var(--surface); border: 2px solid var(--line); border-radius: 12px; padding: 10px 14px; cursor: text; }
+.type-row:focus-within { border-color: var(--accent); }
+.type-art { font-family: var(--display); font-weight: 700; font-size: 1.6rem; color: var(--die); }
+.type-in { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--ink); font: 700 1.6rem/1.2 var(--display); }
+.umlaut-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.umlaut-keys button { padding: 10px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 700 1.25rem var(--display); }
+.type-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.type-hint { margin: 0; font-size: .88rem; color: var(--bad); min-height: 1.2em; }
+.check-btn { flex-shrink: 0; }
+.type-form.is-ok .type-row { border-color: var(--good); }
+.type-form.is-no .type-row { border-color: var(--bad); }
+.type-form.is-ok .check-btn, .type-form.is-no .check-btn, .type-form.is-ok .umlaut-keys, .type-form.is-no .umlaut-keys { display: none; }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
