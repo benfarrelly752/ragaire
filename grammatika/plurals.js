@@ -276,5 +276,7 @@ window.PLURALS = {
   "Teller": ["Teller", "er_el_en"],
   "Gabel": ["Gabeln", "fem_n"],
   "Messer": ["Messer", "er_el_en"],
-  "Löffel": ["Löffel", "er_el_en"]
+  "Löffel": ["Löffel", "er_el_en"],
+  "Wind": ["Winde", "masc_e"],
+  "Sonne": ["Sonnen", "fem_n"]
 };
