@@ -279,6 +279,9 @@ nav a { white-space: nowrap; }
 .strip b.new-best { color: var(--good); }
 @keyframes best-pop { 0% { transform: scale(1); } 40% { transform: scale(1.5); } 100% { transform: scale(1); } }
 .strip b.new-best { display: inline-block; animation: best-pop .5s ease; }
+/* plural options: real words, two per row; a lone last option spans both columns */
+#tr-plurals .choices > .choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }

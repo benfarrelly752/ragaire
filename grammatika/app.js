@@ -515,10 +515,6 @@
   // =====================================================================
   //  Plurals
   // =====================================================================
-  const PL_CHOICES = [
-    { v: "e", label: "-e" }, { v: "uml_e", label: "¨-e" }, { v: "en", label: "-(e)n" }, { v: "er", label: "-er" },
-    { v: "uml_er", label: "¨-er" }, { v: "s", label: "-s" }, { v: "uml", label: "¨ only" }, { v: "none", label: "no change" }];
-  const PL_LABEL = Object.fromEntries(PL_CHOICES.map((c) => [c.v, c.label]));
   const UML = { "ä": "a", "ö": "o", "ü": "u", "Ä": "A", "Ö": "O", "Ü": "U" };
 
   // Split a plural into: stem (with the umlaut position, if any) + added ending.
@@ -540,6 +536,58 @@
     if (ending === "er") return um >= 0 ? "uml_er" : "er";
     if (ending === "s") return "s";
     return "en";
+  }
+
+  // ---- answer options: the real plural plus typical learner mistakes ----
+  // Other forms that are ALSO correct (or real words) must never appear as "wrong".
+  const PL_ALSO_RIGHT = { Pizza: ["Pizzen"], Park: ["Parke"], Bank: ["Bänke"] };
+  // Real German words (or other forms) that would only confuse as a "wrong" option.
+  const PL_AVOID = new Set(["Ein", "Eis", "Busen", "Better", "Parker", "Küchen", "Hause", "Hausen", "Schranke", "Schranken", "Banker",
+    "Kocher", "Köcher", "Zähler", "Fischer", "Stifter", "Hefter", "Städter", "Glaser", "Baden", "Bader", "Buche", "Buchen", "Weinen",
+    "Montags", "Dienstags", "Mittwochs", "Donnerstags", "Freitags", "Samstags", "Sonntags", "Tags", "Abends", "Morgens", "Nachts",
+    "Vormittags", "Nachmittags", "Spieler", "Kochen", "Landen"]);
+  const PL_STRESSED_END = new Set(["Hotel"]);   // -el here is stressed, so it isn't an "Apfel" word
+  const TO_UMLAUT = { a: "ä", o: "ö", u: "ü", A: "Ä", O: "Ö", U: "Ü" };
+  // Umlaut the stem vowel (au → äu). Only one-syllable stems, which is where German umlauts plurals.
+  function umlautOf(sg) {
+    if (PL_STRESSED_END.has(sg)) return null;
+    const stem = sg.replace(/(e|el|er|en)$/, "");
+    if ((stem.match(/[aeiouäöü]+/gi) || []).length !== 1) return null;
+    for (let i = stem.length - 1; i >= 0; i--) {
+      const c = stem[i];
+      if (!TO_UMLAUT[c]) continue;
+      if ((c === "u" || c === "U") && /[eEäÄ]/.test(stem[i - 1] || "")) return null;   // eu, äu
+      if (c === "u" && /[aA]/.test(stem[i - 1] || "")) return sg.slice(0, i - 1) + (stem[i - 1] === "A" ? "Äu" : "äu") + sg.slice(i + 1);
+      return sg.slice(0, i) + TO_UMLAUT[c] + sg.slice(i + 1);
+    }
+    return null;
+  }
+  function pluralWrongForms(sg) {
+    const u = umlautOf(sg);
+    const plusS = /[sßzx]$/.test(sg) ? null : sg + "s";
+    if (/[aiouyé]$/i.test(sg)) return [sg, sg + "n", sg + "en", sg + "s"];                        // Auto, Oma, Handy
+    if (/in$/.test(sg)) return [sg + "en", sg + "e", sg + "s", sg];                               // Lehrerin
+    if (/um$/.test(sg)) return [sg + "s", sg + "e", sg, sg + "en"];                               // Museum
+    if (/e$/.test(sg)) return [sg, sg + "n", sg + "s", u];                                         // Lampe
+    if (/[^aeiouäöü](el|er|en)$/.test(sg) && !PL_STRESSED_END.has(sg))
+      return [sg, plusS, sg + "e", /en$/.test(sg) ? null : sg + "n", u];                           // Lehrer, Apfel, Kuchen
+    return [sg + "e", sg + "en", plusS, sg + "er", sg, u && u + "e", u && u + "er"];              // Tisch, Stuhl, Buch, Hotel
+  }
+  // 4 options (3 when a word has few believable mistakes), shuffled.
+  function pluralOptions(w) {
+    // never offer another real plural form: the "-n" form after "mit den" (Tischen, Lehrern) is one
+    const avoid = new Set([w.pl, w.pl + "n", ...(PL_ALSO_RIGHT[w.w] || [])]);
+    const wrong = [...new Set(pluralWrongForms(w.w))].filter((f) => f && !avoid.has(f) && !PL_AVOID.has(f));
+    const picks = shuffle(wrong).slice(0, 3);
+    return shuffle([w.pl, ...picks]).map((f) => ({ v: f, label: f }));
+  }
+  // How the plural is made, in words: "umlaut + -e", "-um → -en", "no change"
+  function pluralPattern(w) {
+    const { um, ending, replaced } = pluralParts(w.w, w.pl);
+    if (w.w === w.pl) return "no change";
+    if (replaced) return "-" + replaced + " → -" + ending;
+    if (!ending) return "umlaut only";
+    return (um >= 0 ? "umlaut + " : "") + "-" + ending;
   }
 
   let plCache = { level: null, items: [] };
@@ -590,23 +638,23 @@
 
   const plurals = Trainer({
     id: "plurals", bucket: "pstats", title: "Plurals", unit: "words",
-    keysHint: "Keys: 1–8 pick an ending, S = listen, Enter = next.",
+    keysHint: "Keys: 1–4 pick the plural, S = listen, Enter = next.",
     items: pluralItems,
     key: (w) => w.w,
     ruleId: (w) => w.pr,
     ruleTitle: (r) => PLURAL_RULES[r].title,
     ruleColor: () => "var(--accent)",
-    choices: () => PL_CHOICES,
-    cols: () => 4,
-    correct: (w) => w.cls,
+    choices: pluralOptions,
+    cols: () => 2,
+    correct: (w) => w.pl,
     card: (w, done) => [
       el("span", { class: "prompt-label", text: "Which plural?" }),
       el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline", text: " · " + w.en })),
-      el("div", { class: "noun" + lenClass(w.pl.length > w.w.length + 1 ? w.pl : w.w + "en") }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", null, w.w, el("span", { class: "blank short", text: "en" })))],
+      el("div", { class: "noun" + lenClass(w.pl) }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", { class: "blank", "aria-label": "gap", text: "Plural" }))],
     sayBefore: (w) => w.a + " " + w.w,
     sayAfter: (w) => "die " + w.pl,
-    answerNode: (w) => el("strong", null, art("die", "die"), " " + w.pl + " (" + PL_LABEL[w.cls] + ")"),
-    choiceText: (v) => PL_LABEL[v],
+    answerNode: (w) => el("span", null, el("strong", null, art("die", "die"), " " + w.pl), " (" + pluralPattern(w) + ")"),
+    choiceText: (v) => v,
     explain: (w) => pluralWhy(w),
     itemLabel: (w) => el("span", null, art(w.a, w.a), " " + w.w + " → die " + w.pl)
   });
