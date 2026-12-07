@@ -353,6 +353,9 @@ button .wv.is-de, a .wv.is-de, summary .wv.is-de, label .wv.is-de { text-decorat
 @keyframes wv-tip { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .weave-row select { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-width: 100%; }
 
+/* plural options: real words, two per row; a lone last option spans both columns */
+#tr-plurals .choices > .choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
