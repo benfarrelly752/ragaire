@@ -34,6 +34,9 @@ window.WEAVE = [
   { en: "Which plural?", de: "Welcher Plural?", at: 50 },
   { en: "Which form?", de: "Welche Form?", at: 50 },
   { en: "Type the plural", de: "Schreib den Plural", at: 50 },
+  { en: "And the plural?", de: "Und der Plural?", at: 50 },
+  { en: "Articles only", de: "Nur Artikel", at: 50 },
+  { en: "Plurals only", de: "Nur Plural", at: 50 },
   { en: "Articles", de: "Artikel", at: 50 },
   { en: "Plurals", de: "Plural", at: 50 },
   { en: "Verbs", de: "Verben", at: 50 },
@@ -45,6 +48,7 @@ window.WEAVE = [
 
   // 100 correct: buttons and links you use now and then
   { en: "Show English", de: "Englisch zeigen", at: 100 },
+  { en: "Practise one part", de: "Nur einen Teil üben", at: 100 },
   { en: "Go straight on when I'm right", de: "Direkt weiter, wenn richtig", at: 100 },
   { en: "More: examples and the full rule", de: "Mehr: Beispiele und die Regel", at: 100 },
   { en: "More: the whole verb table", de: "Mehr: die ganze Verbtabelle", at: 100 },
