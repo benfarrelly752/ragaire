@@ -25,11 +25,15 @@ window.WEAVE = [
   { en: "All", de: "Alle", at: 25 },
   { en: "Mistakes", de: "Fehler", at: 25 },
   { en: "Weakest", de: "Schwächste", at: 25 },
+  { en: "Check", de: "Prüfen", at: 25 },
+  { en: "Type", de: "Schreiben", at: 25 },
+  { en: "you typed", de: "du hast geschrieben", at: 25 },
 
   // 50 correct: questions, tabs and the header
   { en: "Which article?", de: "Welcher Artikel?", at: 50 },
   { en: "Which plural?", de: "Welcher Plural?", at: 50 },
   { en: "Which form?", de: "Welche Form?", at: 50 },
+  { en: "Type the plural", de: "Schreib den Plural", at: 50 },
   { en: "Articles", de: "Artikel", at: 50 },
   { en: "Plurals", de: "Plural", at: 50 },
   { en: "Verbs", de: "Verben", at: 50 },

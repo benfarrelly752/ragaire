@@ -5,15 +5,18 @@
   const RULES = window.RULES, LEVELS = window.LEVELS;
   const PLURALS = window.PLURALS, PLURAL_RULES = window.PLURAL_RULES;
   const VERB_LEVELS = window.VERB_LEVELS, VERB_RULES = window.VERB_RULES, PERSONS = window.PERSONS;
-  const STORE_KEY = "derdiedas-coach-v1";
+  // The test copy (ragaire.pages.dev/grammatika-test/) keeps its own saved progress.
+  const TEST = /\/grammatika-test\//.test(location.pathname) || /[?&]test\b/.test(location.search);
+  const STORE_KEY = "derdiedas-coach-v1" + (TEST ? "-test" : "");
   const ARTICLES = ["der", "die", "das"];
   const RETRY_GAP = 3;   // a missed question comes back after this many others
+  const TYPE_GAP = 6;    // a word picked right from options comes back to be typed after this many
   const MASTERED = 3;    // right this many times in a row = mastered
 
   // ---------- storage (wrapped: storage can be blocked) ----------
   function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }
-  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, skipRight: false, autoSpeak: true }, load());
+  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, skipRight: false, autoSpeak: true }, load());
 
   // ---------- helpers ----------
   const $ = (s) => document.querySelector(s);
@@ -34,6 +37,44 @@
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pct = (c, x) => (c + x ? Math.round((c / (c + x)) * 100) : 0);
 
+  // ---------- Weave: the interface turns German as you score ----------
+  // Each correct answer (any trainer) counts. Words switch at the thresholds in weave.js.
+  const WEAVE = window.WEAVE || [];
+  const WEAVE_BY_EN = Object.fromEntries(WEAVE.map((x) => [x.en, x]));
+  if (typeof store.totalRight !== "number") {   // existing users: start from the scores they already have
+    store.totalRight = ["stats", "pstats", "vstats", "sstats"].reduce((n, b) => n + Object.values(store[b] || {}).reduce((m, st) => m + (st.c || 0), 0), 0);
+  }
+  if (!["auto", "en", "de"].includes(store.weave)) store.weave = "auto";
+  let weaveNew = new Set(), weaveNewAt = 0;
+  const isDe = (x) => store.weave === "de" || (store.weave === "auto" && store.totalRight >= x.at);
+  // wv("Next") gives the German word once it's unlocked (tap to see the English), else the English.
+  function wv(text) {
+    const x = WEAVE_BY_EN[text];
+    if (!x) return text;
+    const de = isDe(x);
+    const fresh = de && weaveNew.has(x.en) && Date.now() - weaveNewAt < 6000;
+    return el("span", Object.assign({ class: "wv" + (de ? " is-de" : "") + (fresh ? " wv-new" : "") }, de ? { "data-en": x.en, title: x.en } : {}), de ? x.de : x.en);
+  }
+  function applyWeave() {
+    document.querySelectorAll("[data-weave]").forEach((n) => n.replaceChildren(wv(n.dataset.weave)));
+  }
+  function countRight() {
+    store.totalRight++;
+    const unlocked = WEAVE.filter((x) => x.at === store.totalRight);
+    if (store.weave === "auto" && unlocked.length) {
+      unlocked.forEach((x) => weaveNew.add(x.en));
+      weaveNewAt = Date.now();
+      applyWeave();
+    }
+  }
+  // Tap a German word (outside buttons and links) to see its English for a moment.
+  document.addEventListener("click", (e) => {
+    const w = e.target.closest && e.target.closest(".wv.is-de");
+    if (!w || w.closest("button, a, label, select, summary")) return;
+    w.classList.add("show");
+    clearTimeout(w._t); w._t = setTimeout(() => w.classList.remove("show"), 2200);
+  });
+
   // ---------- pronunciation ----------
   // 1st choice: the browser's own German voice (works on any host).
   // 2nd choice: Claude's voice, only when the app runs inside claude.ai.
@@ -43,7 +84,7 @@
     const platform = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios"
       : /Android/.test(ua) ? "android" : "desktop";
     let voice = null, tts = null, blocked = false, speaking = false, failed = false, worked = false;
-    let current = null, watchdog = 0;
+    let current = null, watchdog = 0, endGuard = 0;
     const listeners = [];
     const changed = () => listeners.forEach((f) => f());
     const setSpeaking = (v) => { speaking = v; changed(); };
@@ -85,8 +126,12 @@
       u.lang = voice ? voice.lang : "de-DE";   // no German voice listed: ask for German anyway
       u.rate = 0.9;
       if (voice) { try { u.voice = voice; } catch (e) { /* keep the language, let the browser choose */ } }
-      u.onstart = () => { clearTimeout(watchdog); failed = false; worked = true; setSpeaking(true); };
-      u.onend = () => { clearTimeout(watchdog); setSpeaking(false); };
+      u.onstart = () => {
+        clearTimeout(watchdog); failed = false; worked = true; setSpeaking(true);
+        // some phone browsers never fire onend: don't leave the button stuck on "Stop"
+        clearTimeout(endGuard); endGuard = setTimeout(() => { if (current === u) setSpeaking(false); }, 3000 + text.length * 120);
+      };
+      u.onend = () => { clearTimeout(watchdog); clearTimeout(endGuard); setSpeaking(false); };
       u.onerror = (e) => {
         clearTimeout(watchdog); setSpeaking(false);
         if (e && (e.error === "interrupted" || e.error === "canceled")) return;
@@ -173,14 +218,15 @@
     const stat = (it) => bucket()[cfg.key(it)] || { c: 0, x: 0, s: 0 };
     const T = { cfg, stat };
     let mode = "all", current = null, answered = false, focus = null;
+    let inputMode = "choose", typeForm = null, typeInput = null;   // "type": the learner writes the answer
     let session = { n: 0, right: 0, streak: 0, best: 0 }, recent = [], retry = [], newBest = false;
 
     // ----- DOM -----
     const tally = el("span");
     const modes = el("div", { class: "modes", role: "group", "aria-label": "Which questions" });
     const modeBtns = {};
-    [["all", "All"], ["weak", "Weakest"], ["miss", "Mistakes"]].forEach(([m, label]) => {
-      const b = el("button", { type: "button", "aria-pressed": String(m === "all") }, label);
+    [["all", "All"], ["weak", "Weakest"], ["miss", "Mistakes"], ...(cfg.check ? [["type", "Type"]] : [])].forEach(([m, label]) => {
+      const b = el("button", { type: "button", "aria-pressed": String(m === "all") }, wv(label));
       b.onclick = () => setMode(m);
       modeBtns[m] = b; modes.append(b);
     });
@@ -188,9 +234,10 @@
     const quiz = el("div");
     const choices = el("div", { class: "choices" });
     const result = el("div", { class: "feedback result" }); result.hidden = true;
-    const next = el("button", { type: "button", class: "btn" }, "Next →"); next.hidden = true;
+    const next = el("button", { type: "button", class: "btn" }, wv("Next"), " →"); next.hidden = true;
     next.onclick = () => show();
     const skipCb = el("input", { type: "checkbox", id: cfg.id + "-skip" });
+    const skipTxt = el("span");
     skipCb.onchange = () => { store.skipRight = skipCb.checked; save(); };
     const audioNote = el("p", { class: "hint audio-help" });
     audioNote.hidden = true;
@@ -199,7 +246,7 @@
       focusLine, quiz, audioNote, choices, result,
       el("div", { class: "next-row" },
         el("div", { class: "toggles" },
-          el("label", { class: "toggle", for: skipCb.id }, skipCb, " Go straight on when I'm right")),
+          el("label", { class: "toggle", for: skipCb.id }, skipCb, " ", skipTxt)),
         next),
       el("p", { class: "hint keys", text: cfg.keysHint }));
 
@@ -239,15 +286,18 @@
     function pool() {
       const items = cfg.items();
       if (mode === "miss") return items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; });
-      if (mode === "weak") return focus ? focus.items : [];
+      if (mode === "weak") return focus ? focus.items : [];   // "type" uses every item, like "all"
       return items;
     }
 
+    let lastWasRetry = false;
     function pickNext() {
+      // Due repeats (mistakes, words to type) come back mixed with new words, not in one block.
       const due = retry.findIndex((r) => r.due <= session.n);
-      if (due >= 0) return retry.splice(due, 1)[0].it;
       const all = pool();
       let list = all.filter((it) => !recent.includes(cfg.key(it)) && !retry.some((r) => r.it === it));
+      if (due >= 0 && (!lastWasRetry || !list.length)) { lastWasRetry = true; return retry.splice(due, 1)[0].it; }
+      lastWasRetry = false;
       if (!list.length) list = all;
       if (!list.length) return null;
       const total = list.reduce((t, it) => t + weight(it), 0);
@@ -261,19 +311,65 @@
       const bits = [];
       if (focus.missed) bits.push(focus.missed + " you miss most");
       if (focus.rules.length) bits.push("more from: " + focus.rules.map((r) => cfg.ruleTitle(r)).join(", "));
-      focusLine.replaceChildren(el("strong", { text: "Focus: " }), bits.join(" + "));
+      focusLine.replaceChildren(el("strong", null, wv("Focus"), ": "), bits.join(" + "));
       focusLine.hidden = false;
     }
 
     // ----- showing a question -----
-    function renderCard() {
-      const card = el("div", { class: "card" }, cfg.card(current, answered));
+    const FADE_AT = 3; // right this many times in a row → the English hint is hidden
+    function renderCard(ok) {
+      const card = el("div", { class: "card" + (ok === true ? " is-ok" : ok === false ? " is-no" : "") }, cfg.card(current, answered, inputMode));
+      if (ok !== undefined) card.prepend(el("span", { class: "verdict-badge", "aria-hidden": "true", text: ok ? "✓" : "✗" }));
+      // Fading English: once you know the word, hide the translation; you can still peek.
+      if (!answered && stat(current).s >= FADE_AT) {
+        const ens = card.querySelectorAll(".en-fade");
+        if (ens.length) {
+          ens.forEach((n) => n.classList.add("faded"));
+          const peek = el("button", { type: "button", class: "peek" }, wv("Show English"));
+          peek.onclick = () => { ens.forEach((n) => n.classList.remove("faded")); peek.remove(); };
+          ens[ens.length - 1].after(peek);
+        }
+      }
       const icon = el("span", { "aria-hidden": "true" }); icon.innerHTML = SPEAKER_SVG;
       const sp = el("button", { type: "button", class: "speak", "aria-pressed": "false" }, icon, el("span", { class: "speak-label", text: "Listen" }));
       sp.onclick = sayCurrent;
       card.append(sp);
       quiz.replaceChildren(card);
       T.updateSpeak();
+    }
+
+    // Typing mode: an input, ä ö ü ß keys and a Check button.
+    function buildTypeForm() {
+      const input = el("input", { type: "text", id: cfg.id + "-type", class: "type-in", autocomplete: "off", autocorrect: "off",
+        autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", "aria-label": "Your answer" });
+      const hint = el("p", { class: "type-hint", role: "status" });
+      const keys = el("div", { class: "umlaut-keys" }, ["ä", "ö", "ü", "ß"].map((ch) => {
+        const k = el("button", { type: "button", "aria-label": "Type " + ch, text: ch });
+        k.onmousedown = (e) => e.preventDefault();   // keep the cursor in the input
+        k.onclick = () => {
+          const a = input.selectionStart ?? input.value.length, b = input.selectionEnd ?? a;
+          input.value = input.value.slice(0, a) + ch + input.value.slice(b);
+          input.focus(); input.setSelectionRange(a + 1, a + 1);
+        };
+        return k;
+      }));
+      const check = el("button", { type: "submit", class: "btn check-btn" }, wv("Check"));
+      let almostUsed = false;
+      const form = el("form", { class: "type-form", autocomplete: "off" },
+        el("label", { class: "type-row", for: input.id }, cfg.typePrefix ? el("span", { class: "type-art", text: cfg.typePrefix(current) }) : null, input),
+        keys, el("div", { class: "type-actions" }, hint, check));
+      input.oninput = () => { hint.textContent = ""; };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        if (answered) return;
+        const v = input.value.trim();
+        if (!v) { hint.textContent = "Type your answer first."; input.focus(); return; }
+        const res = cfg.check(current, v);
+        if (res === "almost" && !almostUsed) { almostUsed = true; hint.textContent = "Almost: one letter in the stem is off. Try again."; input.focus(); return; }
+        answer(res === "right" ? cfg.correct(current) : v);
+      };
+      typeForm = form; typeInput = input;
+      return form;
     }
 
     function show() {
@@ -296,16 +392,23 @@
         renderTally();
         return;
       }
-      const opts = cfg.choices(current);
-      choices.style.setProperty("--cols", cfg.cols ? cfg.cols(opts.length) : opts.length);
-      choices.replaceChildren(...opts.map((o, i) => {
-        const b = el("button", { type: "button", class: "choice" + (o.a ? "" : " plain"), "data-v": o.v }, el("span", { class: "lab", text: o.label }), el("kbd", { text: String(i + 1) }));
-        if (o.a) b.setAttribute("data-a", o.a);
-        b.onclick = () => answer(o.v);
-        return b;
-      }));
+      inputMode = mode === "type" ? "type" : cfg.inputMode ? cfg.inputMode(current, stat(current)) : "choose";
+      typeForm = typeInput = null;
+      choices.classList.toggle("typing", inputMode === "type");
+      if (inputMode === "type") choices.replaceChildren(buildTypeForm());
+      else {
+        const opts = cfg.choices(current);
+        choices.style.setProperty("--cols", cfg.cols ? cfg.cols(opts.length) : opts.length);
+        choices.replaceChildren(...opts.map((o, i) => {
+          const b = el("button", { type: "button", class: "choice" + (o.a ? "" : " plain"), "data-v": o.v }, el("span", { class: "lab", text: o.label }), el("kbd", { text: String(i + 1) }));
+          if (o.a) b.setAttribute("data-a", o.a);
+          b.onclick = () => answer(o.v);
+          return b;
+        }));
+      }
       choices.hidden = false;
       renderCard();
+      if (typeInput) typeInput.focus({ preventScroll: true });
       recent.push(cfg.key(current)); if (recent.length > 6) recent.shift();
       renderTally();
     }
@@ -316,27 +419,32 @@
       const it = current, right = cfg.correct(it), ok = v === right;
       const s = Object.assign({ c: 0, x: 0, s: 0 }, bucket()[cfg.key(it)]);
       if (ok) { s.c++; s.s++; } else { s.x++; s.s = 0; retry.push({ it, due: session.n + 1 + RETRY_GAP }); }
+      // Picked right from the options? Bring the word back soon as a typing card (choose → type).
+      if (ok && inputMode === "choose" && cfg.inputMode && mode !== "type") retry.push({ it, due: session.n + 1 + TYPE_GAP });
       bucket()[cfg.key(it)] = s; save();
       session.n++; newBest = false;
-      if (ok) { session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
+      if (ok) { countRight(); session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
 
-      for (const b of choices.children) {
+      if (typeForm) {
+        typeForm.classList.add(ok ? "is-ok" : "is-no");
+        typeForm.querySelectorAll("input, button").forEach((n) => { n.disabled = true; });
+      } else for (const b of choices.children) {
         b.disabled = true;
         if (b.dataset.v === right) b.classList.add("is-right");
         else if (b.dataset.v === v) b.classList.add("is-wrong");
         else b.classList.add("is-dim");
       }
-      renderCard();
+      renderCard(ok);
       renderTally();
       if (store.autoSpeak) Speech.say(cfg.sayAfter(it));
 
       if (ok && store.skipRight) { setTimeout(show, 650); return; }
       const verdict = el("p", { class: "verdict " + (ok ? "ok" : "no") },
-        el("strong", { text: ok ? "✓ Richtig!" : "✗ Not quite" }),
-        ok ? null : el("span", null, " · you picked ", el("span", { class: "picked", text: cfg.choiceText(v) })));
+        ok ? el("strong", { text: "✓ Richtig!" }) : el("strong", null, "✗ ", wv("Not quite")),
+        ok ? null : el("span", null, " · ", wv(typeForm ? "you typed" : "you picked"), " ", el("span", { class: "picked", text: cfg.choiceText(v) })));
       const { why, more } = cfg.explain(it, v, ok);
       const nodes = [verdict, why];
-      if (more.length) nodes.push(el("details", { class: "more" }, el("summary", { text: cfg.moreLabel || "More: examples and the full rule" }), ...more));
+      if (more.length) nodes.push(el("details", { class: "more" }, el("summary", null, wv(cfg.moreLabel || "More: examples and the full rule")), ...more));
       result.replaceChildren(...nodes);
       result.hidden = false;
       next.hidden = false;
@@ -356,9 +464,14 @@
     function renderTally() {
       const items = cfg.items();
       const misses = items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; }).length;
-      modeBtns.miss.textContent = "Mistakes (" + misses + ")";
-      tally.replaceChildren(el("b", { text: session.n }), " answered · ", el("b", { text: session.right }), " right · streak ", el("b", { text: session.streak }),
-        " · best ", el("b", Object.assign({ title: "Best streak this session", text: session.best }, newBest ? { class: "new-best" } : {})));
+      modeBtns.all.replaceChildren(wv("All"));
+      modeBtns.weak.replaceChildren(wv("Weakest"));
+      modeBtns.miss.replaceChildren(wv("Mistakes"), " (" + misses + ")");
+      if (modeBtns.type) modeBtns.type.replaceChildren(wv("Type"));
+      next.replaceChildren(wv("Next"), " →");
+      skipTxt.replaceChildren(wv("Go straight on when I'm right"));
+      tally.replaceChildren(el("b", { text: session.n }), " ", wv("answered"), " · ", el("b", { text: session.right }), " ", wv("right"), " · ", wv("streak"), " ", el("b", { text: session.streak }),
+        " · ", wv("best"), " ", el("b", Object.assign({ title: "Best streak this session", text: session.best }, newBest ? { class: "new-best" } : {})));
       newBest = false;
     }
 
@@ -375,15 +488,17 @@
       if (b) {
         b.hidden = !Speech.ready() || !store.autoSpeak;
         b.setAttribute("aria-pressed", String(Speech.speaking()));
-        b.querySelector(".speak-label").textContent = Speech.speaking() ? "Stop" : (answered && current ? "Listen to " + cfg.sayAfter(current) : "Listen");
+        b.querySelector(".speak-label").replaceChildren(...(Speech.speaking() ? [wv("Stop")] : answered && current ? [wv("Listen"), ": " + cfg.sayAfter(current)] : [wv("Listen")]));
       }
       const showHelp = Speech.failed() || (audioSettled && !Speech.hasGerman());
       if (showHelp) audioNote.textContent = Speech.help();
       audioNote.hidden = !showHelp || !store.autoSpeak;
     };
     T.syncToggles = () => { skipCb.checked = !!store.skipRight; };
+    T.refresh = () => { renderTally(); if (current) renderCard(answered ? undefined : undefined); };
     T.reset = () => { retry = []; recent = []; focus = mode === "weak" ? computeWeak() : null; show(); };
     T.key = function (e) {
+      if (e.target.tagName === "INPUT" && e.target.type === "text") return;   // typing an answer: Enter submits the form
       const n = parseInt(e.key, 10);
       if (n >= 1 && n <= choices.children.length && !answered && !choices.hidden) { e.preventDefault(); choices.children[n - 1].click(); return; }
       if ((e.key === "s" || e.key === "S") && Speech.ready() && store.autoSpeak) { e.preventDefault(); sayCurrent(); return; }
@@ -439,20 +554,31 @@
     const key = rawType.endsWith("!");
     return { text, type: key ? rawType.slice(0, -1) : rawType, meaning, key };
   });
-  const TYPE_LABEL = { stem: "stem", suffix: "ending", prefix: "prefix", mod: "first word", head: "last word", link: "link letter" };
+  const TYPE_LABEL = { stem: "stem", suffix: "ending", prefix: "prefix", mod: "first word", head: "last word", link: "glue" };
 
+  // "ending → die": weave the label part, keep the article
+  function weaveLabel(label) { const [a, b] = String(label).split(" → "); return b ? [wv(a), " → " + b] : [wv(a)]; }
+
+  // "Bausteine" (building blocks): the word stays whole and readable; each part
+  // gets a bar and a label underneath. The deciding part is in the article colour.
   function partsRow(parts, colorKey, keyLabel) {
-    const row = el("div", { class: "parts" });
+    const segs = el("div", { class: "segs" });
+    const gloss = [];
     parts.forEach((p, i) => {
-      if (i > 0) row.append(el("span", { class: "plus", "aria-hidden": "true", text: "+" }));
-      const cls = "part" + (p.key ? " key" : "") + (p.type === "link" ? " link" : "");
+      const cls = "seg" + (p.key ? " key" : "") + (p.type === "link" ? " link" : "");
       const label = p.label || (p.key && keyLabel ? TYPE_LABEL[p.type] + " → " + keyLabel : TYPE_LABEL[p.type] || p.type);
-      const display = p.display || (p.type === "suffix" ? "-" + p.text : p.type === "prefix" ? p.text + "-" : (p.type === "head" || p.type === "mod" || i === 0) ? cap(p.text) : p.text);
-      const node = el("div", { class: cls, "data-a": colorKey }, el("span", { class: "t", text: display }), el("span", { class: "k", text: label }));
-      if (p.meaning) node.append(el("span", { class: "m", text: p.meaning }));
-      row.append(node);
+      let text = p.display || p.text;
+      text = text.replace(/^-(?=.)/, "").replace(/-$/, "");   // no "-ung" / "Ge-": the word reads as one
+      if (i === 0 && ARTICLES.includes(colorKey)) text = cap(text);   // nouns only; verbs stay lowercase
+      const seg = el("div", { class: cls, "data-a": colorKey },
+        el("span", { class: "seg-t", text }), el("span", { class: "seg-bar", "aria-hidden": "true" }), el("span", { class: "seg-k" }, ...weaveLabel(label)));
+      if (p.meaning) gloss.push([text, p.meaning]);
+      segs.append(seg);
     });
-    return row;
+    // meanings on one line underneath, so short parts don't become tall narrow columns
+    const box = el("div", { class: "bausteine" }, el("span", { class: "bausteine-cap" }, wv("Bausteine · word parts")), segs);
+    if (gloss.length) box.append(el("p", { class: "seg-gloss" }, gloss.flatMap(([t, m], i) => [i ? " · " : "", el("strong", { text: t }), " = " + m])));
+    return box;
   }
 
   const firstSentence = (t) => (t.match(/^.*?[.!?](?=\s|$)/) || [t])[0];
@@ -461,17 +587,16 @@
     const box = el("div", { class: "panel why" });
     if (partsNode) box.append(partsNode);
     const head = el("p", { class: "why-rule" }, el("strong", { text: rule.title }));
-    if (rule.sure) head.append(el("span", { class: "pill", text: rule.sure }));
+    if (rule.sure) head.append(el("span", { class: "pill" }, wv(rule.sure)));
     box.append(head);
     if (line) box.append(el("p", { class: "why-line" }, line));
-    if (note) box.append(el("p", { class: "note" }, el("strong", { text: "Watch out: " }), note));
+    if (note) box.append(el("p", { class: "note" }, el("strong", null, wv("Watch out"), ": "), note));
     return box;
   }
 
   function articleParts(w) {
     const parts = parseParts(w.p);
-    if (!parts.length) return el("div", { class: "parts" }, el("div", { class: "part" }, el("span", { class: "t", text: w.w }), el("span", { class: "k", text: "one piece" }), el("span", { class: "m", text: "no clue in the word" })));
-    parts.forEach((p) => { if (p.type === "link") p.meaning = "just glue"; });
+    if (!parts.length) return partsRow([{ text: w.w, type: "stem", label: "one piece", meaning: "no clue in the word" }], w.a);
     return partsRow(parts, w.a, w.a);
   }
 
@@ -483,10 +608,10 @@
     else if (w.r === "none") line = ["Learn it as one unit, out loud: ", el("strong", null, withArt(w)), "."];
     else line = firstSentence(rule.text);
     const more = [];
-    if (w.r === "none") more.push(el("p", { class: "rule-text" }, "Tip: say it three times with the article and picture it in ", { der: "blue", die: "red", das: "green" }[w.a], "."));
+    if (w.r === "none") more.push(el("p", { class: "rule-text" }, "Tip: say it three times with the article and picture it in ", { der: "blue", die: "yellow", das: "orange" }[w.a], "."));
     else more.push(el("p", { class: "rule-text", text: rule.text }));
     const ex = words().filter((o) => o.r === w.r && o.w !== w.w && (RULES[w.r].a ? true : o.a === w.a)).slice(0, 5);
-    if (ex.length && w.r !== "none") more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }), ex.map((o) => el("li", null, withArt(o)))));
+    if (ex.length && w.r !== "none") more.push(el("ul", { class: "examples" }, el("li", { class: "lbl" }, wv("Same rule"), ":"), ex.map((o) => el("li", null, withArt(o)))));
     return { why: whyBox(articleParts(w), rule, line, w.note), more };
   }
 
@@ -501,9 +626,9 @@
     choices: () => ARTICLES.map((a) => ({ v: a, label: a, a })),
     correct: (w) => w.a,
     card: (w, done) => [
-      el("span", { class: "prompt-label", text: "Which article?" }),
+      el("span", { class: "prompt-label" }, wv("Which article?")),
       el("div", { class: "noun" + lenClass(w.w) }, el("span", { class: "blank" + (done ? " filled c-" + w.a : ""), text: done ? w.a : "der" }), el("span", { text: w.w })),
-      el("span", { class: "en", text: w.en })],
+      el("span", { class: "en en-fade", text: w.en })],
     sayBefore: (w) => w.w,
     sayAfter: (w) => w.a + " " + w.w,
     answerNode: (w) => el("span", null, el("strong", null, withArt(w)), " (" + w.en + ")"),
@@ -573,14 +698,50 @@
       return [sg, plusS, sg + "e", /en$/.test(sg) ? null : sg + "n", u];                           // Lehrer, Apfel, Kuchen
     return [sg + "e", sg + "en", plusS, sg + "er", sg, u && u + "e", u && u + "er"];              // Tisch, Stuhl, Buch, Hotel
   }
-  // 4 options (3 when a word has few believable mistakes), shuffled.
+  // The umlaut trap: the right plural without its umlaut (Stühle → Stuhle),
+  // or an umlaut it doesn't have (Hunde → Hünde). Only for words where German could umlaut.
+  function toggleUmlautPlural(w) {
+    if (/[aiouyé]$/i.test(w.w) || /e$/.test(w.w)) return null;
+    const { stem, um, ending, replaced } = pluralParts(w.w, w.pl);
+    if (replaced) return null;
+    if (um >= 0) return stem.slice(0, um) + UML[stem[um]] + stem.slice(um + 1) + ending;
+    const u = umlautOf(w.w);
+    return u && w.pl.startsWith(w.w) ? u + w.pl.slice(w.w.length) : null;
+  }
+  // Believable mistakes only, most likely first: the umlaut trap, "no change", then a typical wrong ending.
+  function pluralBelievable(w) {
+    const sg = w.w, forms = [toggleUmlautPlural(w), sg];
+    if (/[aiouyé]$/i.test(sg)) forms.push(sg + "en");                                   // Auto → Autoen
+    else if (/in$/.test(sg)) forms.push(sg + "en");                                     // Lehrerin → Lehrerinen
+    else if (/um$/.test(sg)) forms.push(sg + "s");                                      // Museum → Museums
+    else if (/e$/.test(sg)) forms.push(sg + "s");                                       // Lampe → Lampes
+    forms.push(...pluralWrongForms(sg).filter((f) => f && f.startsWith(sg)));          // fallbacks: Tischs, Tischer
+    return forms;
+  }
+  // 3 options: the real plural + the 2 most believable mistakes, shuffled.
   function pluralOptions(w) {
     // never offer another real plural form: the "-n" form after "mit den" (Tischen, Lehrern) is one
     const avoid = new Set([w.pl, w.pl + "n", ...(PL_ALSO_RIGHT[w.w] || [])]);
-    const wrong = [...new Set(pluralWrongForms(w.w))].filter((f) => f && !avoid.has(f) && !PL_AVOID.has(f));
-    const picks = shuffle(wrong).slice(0, 3);
-    return shuffle([w.pl, ...picks]).map((f) => ({ v: f, label: f }));
+    const wrong = [...new Set(pluralBelievable(w))].filter((f) => f && !avoid.has(f) && !PL_AVOID.has(f));
+    return shuffle([w.pl, ...wrong.slice(0, 2)]).map((f) => ({ v: f, label: f }));
   }
+
+  // Typed answers: case doesn't matter; ae/oe/ue/ss count as ä/ö/ü/ß; "die" may be typed too.
+  const normDe = (x) => x.trim().toLowerCase().replace(/^die\s+/, "")
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+  // "almost" only for a slip inside the stem (one wrong or two swapped letters). A wrong ending
+  // or a missing umlaut is the grammar being learned, so those always count as wrong.
+  function checkTyped(target, stem, typed) {
+    const a = normDe(typed), b = normDe(target);
+    if (a === b) return "right";
+    const n = normDe(stem).length;
+    if (a.length !== b.length) return "wrong";
+    const diff = [...b].map((c, i) => (c !== a[i] ? i : -1)).filter((i) => i >= 0);
+    if (diff.length === 1 && diff[0] < n - 1) return "almost";
+    if (diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]] && diff[1] < n - 1) return "almost";
+    return "wrong";
+  }
+
   // How the plural is made, in words: "umlaut + -e", "-um → -en", "no change"
   function pluralPattern(w) {
     const { um, ending, replaced } = pluralParts(w.w, w.pl);
@@ -631,14 +792,18 @@
     }
     more.push(el("p", { class: "solo", text: "In the plural the article is always die, whatever the singular was." }));
     const ex = pluralItems().filter((o) => o.pr === w.pr && o.w !== w.w && o.r !== "compound").slice(0, 4);
-    if (ex.length) more.push(el("ul", { class: "examples" }, el("li", { class: "lbl", text: "Same rule:" }),
+    if (ex.length) more.push(el("ul", { class: "examples" }, el("li", { class: "lbl" }, wv("Same rule"), ":"),
       ex.map((o) => el("li", null, art(o.a, o.a), " " + o.w + " → ", art("die", "die"), " " + o.pl))));
     return { why: whyBox(pluralPartsNode(w), rule, firstSentence(rule.text), w.pnote), more };
   }
 
   const plurals = Trainer({
     id: "plurals", bucket: "pstats", title: "Plurals", unit: "words",
-    keysHint: "Keys: 1–4 pick the plural, S = listen, Enter = next.",
+    keysHint: "Keys: 1–3 pick the plural (or type it and press Enter), S = listen, Enter = next.",
+    // New words, and words you just got wrong: choose from 3. Once you've got one right: type it.
+    inputMode: (w, st) => (st.s >= 1 ? "type" : "choose"),
+    typePrefix: () => "die",
+    check: (w, typed) => checkTyped(w.pl, pluralParts(w.w, w.pl).stem, typed),
     items: pluralItems,
     key: (w) => w.w,
     ruleId: (w) => w.pr,
@@ -647,10 +812,11 @@
     choices: pluralOptions,
     cols: () => 2,
     correct: (w) => w.pl,
-    card: (w, done) => [
-      el("span", { class: "prompt-label", text: "Which plural?" }),
-      el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline", text: " · " + w.en })),
-      el("div", { class: "noun" + lenClass(w.pl) }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", { class: "blank", "aria-label": "gap", text: "Plural" }))],
+    card: (w, done, how) => [
+      el("span", { class: "prompt-label" }, wv(how === "type" && !done ? "Type the plural" : "Which plural?")),
+      el("div", { class: "given" }, withArt(w), el("span", { class: "en-inline en-fade", text: " · " + w.en })),
+      how === "type" && !done ? null :   // when typing, the answer box below is the gap
+        el("div", { class: "noun" + lenClass(w.pl) }, art("die", "die"), " ", done ? pluralWordNode(w) : el("span", { class: "blank", "aria-label": "gap", text: "Plural" }))],
     sayBefore: (w) => w.a + " " + w.w,
     sayAfter: (w) => "die " + w.pl,
     answerNode: (w) => el("span", null, el("strong", null, art("die", "die"), " " + w.pl), " (" + pluralPattern(w) + ")"),
@@ -749,9 +915,10 @@
     card: (it, done) => {
       const per = PERSONS[it.p], slot = per.slot;
       return [
-        el("span", { class: "prompt-label", text: "Which form?" }),
+        el("span", { class: "prompt-label" }, wv("Which form?")),
         el("div", { class: "noun" }, per.p + " ", done ? formNode(it.v, slot) : el("span", { class: "blank", text: "spielst" })),
-        el("span", { class: "en" }, el("strong", { text: per.p }), " = " + per.en + " · ", el("strong", { text: it.v.inf }), " = " + it.v.en)];
+        // the pronoun's meaning always stays (sie = she / they); only the verb's English fades
+        el("span", { class: "en" }, el("strong", { text: per.p }), " = " + per.en, el("span", { class: "en-fade" }, " · ", el("strong", { text: it.v.inf }), " = " + it.v.en))];
     },
     sayBefore: (it) => it.v.inf,
     sayAfter: (it) => PERSONS[it.p].p + " " + formOf(it.v, PERSONS[it.p].slot),
@@ -762,67 +929,177 @@
     itemLabel: (it) => el("span", { text: PERSONS[it.p].p + " " + formOf(it.v, PERSONS[it.p].slot) + " (" + PERSONS[it.p].en + ")" })
   });
 
-  const trainers = [articles, plurals, verbs];
+  // =====================================================================
+  //  Sätze: articles inside sentences
+  // =====================================================================
+  const SATZ_TEMPLATES = window.SATZ_TEMPLATES || [], SATZ_GROUPS = window.SATZ_GROUPS || {}, SATZ_RULES = window.SATZ_RULES || {};
+  const FORMS = {
+    def:   { nom: { der: "der", die: "die", das: "das" }, akk: { der: "den", die: "die", das: "das" } },
+    indef: { nom: { der: "ein", die: "eine", das: "ein" }, akk: { der: "einen", die: "eine", das: "ein" } }
+  };
+  const SATZ_CHOICES = { def: ["der", "die", "das", "den"], indef: ["ein", "eine", "einen"] };
+  const CASE_NAME = { nom: "nominative", akk: "accusative" };
+  const TRIGGER = { wo: "Wo ist …?", neu: "… ist neu", gut: "… ist gut", dasist: "Das ist …", esgibt: "es gibt", habe: "haben", moechte: "möchten", kaufe: "kaufen", suche: "suchen", sehe: "sehen" };
+  const shortEn = (en) => en.split(",")[0].replace(/\s*\(.*?\)\s*/g, " ").trim();
+  // "a"/"an" go by sound: a university, a euro, an hour
+  const aAn = (word) => (/^(uni|use|eu|one)/i.test(word) ? "a" : /^(hour|honest)/i.test(word) ? "an" : /^[aeiou]/i.test(word) ? "an" : "a");
+
+  let stCache = { level: null, items: [] };
+  function satzItems() {
+    if (stCache.level !== store.level) {
+      const byWord = Object.fromEntries(words().map((w) => [w.w, w]));
+      const items = [];
+      for (const t of SATZ_TEMPLATES) {
+        const seen = new Set();
+        for (const g of t.groups) for (const name of SATZ_GROUPS[g] || []) {
+          const w = byWord[name];
+          if (!w || seen.has(name)) continue;
+          seen.add(name); items.push({ t, w });
+        }
+      }
+      stCache = { level: store.level, items };
+    }
+    return stCache.items;
+  }
+  const satzAnswer = (it) => FORMS[it.t.kind][it.t.case][it.w.a];
+  const satzRule = (it) => (it.t.case === "nom" ? "nom_" + it.t.kind : it.w.a === "der" ? "akk_m" : "akk_fn");
+  const satzParts = (it) => { const [before, after] = it.t.de.split("___"); return { before, after: after.replace("{N}", it.w.w) }; };
+  const satzWord = (it) => (it.t.de.startsWith("___") ? cap(satzAnswer(it)) : satzAnswer(it));
+  function satzSay(it, filled) { const { before, after } = satzParts(it); return (before + (filled ? satzWord(it) : "…") + after).trim(); }
+  function satzEn(it) { const n = shortEn(it.w.en); return it.t.en.replace("{a}", aAn(n)).replace("{N}", n); }
+  function satzSentence(it, done) {
+    const { before, after } = satzParts(it);
+    const gap = done ? el("span", { class: "satz-gap c-" + it.w.a, text: satzWord(it) }) : el("span", { class: "blank satz-blank", "aria-label": "gap", text: "einen" });
+    // keep the gap and the noun on the same line
+    const m = after.match(/^(\s*\S+)([\s\S]*)$/) || [after, after, ""];
+    return el("p", { class: "satz" }, before, el("span", { class: "satz-unit" }, gap, m[1]), m[2]);
+  }
+  function satzTable(it) {
+    const cur = it ? { row: it.t.case, col: it.w.a } : null;
+    const t = el("table", { class: "vtable ctable" }, el("tr", null, el("th"), ["der", "die", "das"].map((a) => el("th", { class: "c-" + a, text: a + " words" }))));
+    for (const c of ["nom", "akk"]) {
+      t.append(el("tr", null, el("th", { text: CASE_NAME[c] }), ["der", "die", "das"].map((a) => {
+        const changed = c === "akk" && a === "der";
+        const cell = el("td", cur && cur.row === c && cur.col === a ? { class: "cur" } : null);
+        cell.append(changed ? el("span", { class: "hl", text: FORMS.def[c][a] }) : FORMS.def[c][a], " / ", changed ? el("span", { class: "hl", text: FORMS.indef[c][a] }) : FORMS.indef[c][a]);
+        return cell;
+      })));
+    }
+    return el("div", { class: "table-wrap" }, t);
+  }
+  function satzWhy(it) {
+    const rule = SATZ_RULES[satzRule(it)], ans = satzAnswer(it), w = it.w;
+    // Compact two-line formula: what decides the case, then gender → answer.
+    const formula = el("div", { class: "formula" },
+      el("p", null, el("strong", { text: TRIGGER[it.t.id] }), el("span", { class: "arrow", text: " → " }), wv(CASE_NAME[it.t.case])),
+      el("p", null, el("strong", null, art(w.a, w.a), " " + w.w), el("span", { class: "arrow", text: " → " }),
+        el("strong", { class: "f-ans c-" + w.a, text: ans })));
+    const note = it.t.case === "akk" && w.a !== "der" ? w.a + " words don't change in the accusative." : "";
+    return { why: whyBox(formula, rule, it.t.why, note), more: [satzTable(it), el("p", { class: "rule-text", text: rule.text })] };
+  }
+
+  const saetze = Trainer({
+    id: "saetze", bucket: "sstats", title: "Sätze", unit: "sentences",
+    keysHint: "Keys: 1–4 pick the article, S = listen, Enter = next.",
+    items: satzItems,
+    key: (it) => it.t.id + "|" + it.w.w,
+    ruleId: satzRule,
+    ruleTitle: (r) => SATZ_RULES[r].title,
+    ruleColor: (r) => (r === "akk_m" ? "var(--der)" : "var(--accent)"),
+    choices: (it) => SATZ_CHOICES[it.t.kind].map((v) => ({ v, label: v })),
+    correct: satzAnswer,
+    card: (it, done) => [
+      el("span", { class: "prompt-label" }, wv("Which article?")),
+      satzSentence(it, done),
+      el("span", { class: "en en-fade", text: satzEn(it) })],
+    sayBefore: (it) => satzSay(it, false),
+    sayAfter: (it) => satzSay(it, true),
+    answerNode: (it) => el("strong", { text: satzSay(it, true) }),
+    choiceText: (v) => v,
+    explain: satzWhy,
+    moreLabel: "More: the article table",
+    itemLabel: (it) => el("span", { text: satzSay(it, true) })
+  });
+
+  const trainers = [articles, plurals, verbs, saetze];
 
   // =====================================================================
   //  Rules page
   // =====================================================================
   function renderRules() {
     const v = $("#rules-view");
-    const list = words();
-    const exFor = (id) => list.filter((w) => w.r === id).slice(0, 4);
+    const list = words(), pitems = pluralItems();
+    // One rule as a compact row: name + how reliable + examples; tap to read the explanation.
+    const ruleRow = (title, sure, examples, text) => el("details", { class: "rrow" },
+      el("summary", null, el("span", { class: "rrow-t", text: title }),
+        sure || examples ? el("span", { class: "rrow-ex" }, sure ? el("span", { class: "pill" }, wv(sure)) : null, sure && examples ? " " : "", examples || "") : null),
+      el("p", { class: "rrow-text", text: text }));
+    const joinEx = (ws, fmt) => ws.flatMap((w, i) => [i ? " · " : "", fmt(w)]);
+    const shortTitle = (t) => t.replace(/\s*→\s*(often\s+)?(der|die|das)$/, "");   // "-ung → die" under the die column is just "-ung"
 
-    // Articles
-    const cols = el("div", { class: "cols" });
+    // ---- der | die | das: article rules, then that gender's plural rules beneath ----
+    const cols = el("div", { class: "rcols" });
     for (const a of ARTICLES) {
-      const col = el("div", { class: "col" }, el("div", { class: "col-head c-" + a, text: a }));
-      for (const id in RULES) {
-        const r = RULES[id];
-        if (r.a !== a) continue;
-        const card = el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("span", { class: "pill", text: r.sure }), el("p", { text: r.text }));
-        const ex = exFor(id);
-        if (ex.length) card.append(el("ul", { class: "examples" }, ex.map((w) => el("li", null, withArt(w)))));
-        col.append(card);
-      }
+      const col = el("section", { class: "rcol" }, el("h3", { class: "rcol-head c-" + a, text: a }));
+      const arts = el("div", { class: "rlist" });
+      Object.keys(RULES).filter((id) => RULES[id].a === a)
+        .map((id) => [id, list.filter((w) => w.r === id)]).filter(([, ws]) => ws.length)
+        .sort((x, y) => y[1].length - x[1].length)
+        .forEach(([id, ws]) => arts.append(ruleRow(shortTitle(RULES[id].title), RULES[id].sure,
+          joinEx(ws.slice(0, 3), (w) => w.w), RULES[id].text)));
+      const groups = {};
+      for (const w of pitems) if (w.a === a) (groups[w.pr] = groups[w.pr] || []).push(w);
+      const plur = el("div", { class: "rlist" });
+      Object.entries(groups).sort((x, y) => y[1].length - x[1].length).forEach(([id, ws]) => {
+        const r = PLURAL_RULES[id];
+        const sample = ws.filter((w) => w.r !== "compound").concat(ws.filter((w) => w.r === "compound")).slice(0, 2);
+        plur.append(ruleRow(r.short || r.title, r.sure, joinEx(sample, (w) => el("span", null, w.w + " → ", el("strong", { text: w.pl }))), r.text));
+      });
+      col.append(el("p", { class: "rsub", text: "Article" }), arts,
+        el("p", { class: "rsub" }, "Plural ", el("span", { class: "rsub-note", text: "· the plural article is always die" })), plur);
       cols.append(col);
     }
-    const comp = el("div", { class: "wide" }, el("h4", { text: "Compound words: the last word decides" }), el("p", { text: RULES.compound.text }),
-      el("ul", { class: "examples" }, list.filter((w) => w.r === "compound").slice(0, 8).map((w) => el("li", null, withArt(w)))));
+
+    // ---- rules for every noun ----
+    const compounds = list.filter((w) => w.r === "compound");
+    const noRule = list.filter((w) => w.r === "none");
     const traps = list.filter((w) => w.note && (w.r === "none" || w.r === "male" || w.r === "time"));
-    const trapBox = el("div", { class: "wide" }, el("h4", { text: "Traps at " + store.level }),
+    const general = el("div", { class: "rcards" },
+      el("div", { class: "rcard" }, el("h4", { text: "Compound words: the last word decides" }), el("p", { text: RULES.compound.text }),
+        el("p", { class: "rrow-ex" }, joinEx(compounds.slice(0, 5), (w) => withArt(w)))),
+      el("div", { class: "rcard" }, el("h4", { text: "No rule: learn the article with the word" }),
+        el("p", { text: noRule.length + " of the " + list.length + " nouns at " + store.level + " follow no rule (der Tisch, das Buch, die Stadt). Say them out loud with the article and picture them in their colour." })));
+    const trapBox = el("details", { class: "rcard traps" }, el("summary", null, el("h4", { text: "Traps at " + store.level + " (" + traps.length + ")" })),
       el("ul", { class: "trap-list" }, traps.map((w) => el("li", null, el("b", null, withArt(w)), ": " + w.note))));
 
-    // Plurals
-    const pitems = pluralItems();
-    const pgrid = el("div", { class: "grid2" });
-    for (const id in PLURAL_RULES) {
-      const r = PLURAL_RULES[id];
-      const ex = pitems.filter((w) => w.pr === id && w.r !== "compound").slice(0, 3);
-      if (!ex.length) continue;
-      pgrid.append(el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("span", { class: "pill", text: r.sure }), el("p", { text: r.text }),
-        el("ul", { class: "examples" }, ex.map((w) => el("li", null, art(w.a, w.a), " " + w.w + " → ", art("die", "die"), " " + w.pl)))));
-    }
-
-    // Verbs
+    // ---- verbs ----
     const sample = [["spielen", "reg"], ["arbeiten", "td"], ["heißen", "s"], ["haben", "haben"], ["sein", "sein"]].map(([inf, type]) => ({ inf, type }));
-    const vt = el("table", { class: "vtable wide-table" }, el("tr", null, el("th"), sample.map((s) => el("th", { text: s.inf }))));
-    for (const s of SLOTS) vt.append(el("tr", null, el("th", { text: SLOT_LABEL[s] }), sample.map((v) => el("td", null, formNode(v, s)))));
-    const vgrid = el("div", { class: "grid2" });
-    for (const id of ["td", "s", "end_ihr", "end_sie", "haben", "sein"]) {
-      const r = VERB_RULES[id];
-      vgrid.append(el("div", { class: "rule-card" }, el("h4", { text: r.title }), el("p", { text: r.text })));
-    }
+    const vt = el("table", { class: "vtable wide-table" }, el("tr", null, el("th"), sample.map((x) => el("th", { text: x.inf }))));
+    for (const sl of SLOTS) vt.append(el("tr", null, el("th", { text: SLOT_LABEL[sl] }), sample.map((x) => el("td", null, formNode(x, sl)))));
+    const vlist = el("div", { class: "rlist rcard" }, ["td", "s", "end_ihr", "end_sie", "haben", "sein"].map((id) => ruleRow(VERB_RULES[id].title, "", null, VERB_RULES[id].text)));
+
+    // ---- Sätze ----
+    const slist = el("div", { class: "rlist rcard" }, Object.values(SATZ_RULES).map((r) => ruleRow(r.title, "", null, r.text)));
+
+    // ---- jump links ----
+    const sec = (id, title) => el("h2", { class: "sec-title", id: "rules-" + id }, title);
+    const jump = el("div", { class: "rjump" }, [["nouns", "der · die · das + plurals"], ["verbs", "Verbs"], ["saetze", "Sätze"]].map(([id, label]) => {
+      const b = el("button", { type: "button", text: label });
+      b.onclick = () => document.getElementById("rules-" + id).scrollIntoView({ block: "start" });
+      return b;
+    }));
 
     v.replaceChildren(
-      el("h2", { class: "sec-title", text: "Articles" }),
-      el("p", { class: "intro", text: "Rules that cover the nouns at " + store.level + ". The pill shows how reliable each rule is. Check the word parts first: endings and the last word of a compound are your best clues." }),
-      cols, comp, trapBox,
-      el("h2", { class: "sec-title", text: "Plurals" }),
-      el("p", { class: "intro", text: "In the plural the article is always die. The ending mostly depends on the singular's gender and how the word ends." }),
-      pgrid,
-      el("h2", { class: "sec-title", text: "Verbs (present tense)" }),
-      el("p", { class: "intro", text: "Take the infinitive, remove -en to get the stem, then add the ending for the person. The highlighted letters are what changes." }),
-      el("div", { class: "table-wrap" }, vt), vgrid);
+      jump,
+      sec("nouns", "der · die · das"),
+      el("p", { class: "intro", text: "Each column shows the article rules, then the plural rules for that gender. Tap a rule to see why. Endings and the last word of a compound are your best clues." }),
+      cols, general, trapBox,
+      sec("verbs", "Verbs (present tense)"),
+      el("p", { class: "intro", text: "Take the infinitive, remove -en to get the stem, then add the ending for the person. Highlighted letters are what changes." }),
+      el("div", { class: "table-wrap" }, vt), vlist,
+      sec("saetze", "Sätze: articles in sentences"),
+      el("p", { class: "intro", text: "The subject uses the normal article (nominative). After es gibt, and for the object of haben, möchten, kaufen, suchen and sehen, use the accusative: only der words change." }),
+      satzTable(null), slist);
   }
 
   // =====================================================================
@@ -843,19 +1120,33 @@
       no.onclick = () => { confirmReset = false; renderProgress(); };
       reset.append(el("span", { class: "hint", text: "This clears every score on this device." }), yes, no);
     }
-    v.replaceChildren(...trainers.map((t) => t.progress()), reset);
+    // Interface language: German grows as you score
+    const total = WEAVE.length, done = WEAVE.filter(isDe).length;
+    const nextAt = WEAVE.filter((x) => x.at > store.totalRight).map((x) => x.at).sort((a, b) => a - b)[0];
+    const sel = el("select", { id: "weave-mode" },
+      el("option", { value: "auto", text: "Learn as I go (German grows with correct answers)" }),
+      el("option", { value: "en", text: "English" }),
+      el("option", { value: "de", text: "Deutsch (all German)" }));
+    sel.value = store.weave;
+    sel.onchange = () => { store.weave = sel.value; save(); applyWeave(); renderSound(); trainers.forEach((t) => t.refresh()); renderProgress(); };
+    const lang = el("div", { class: "panel" }, el("h3", { text: "Interface language" }),
+      el("label", { class: "weave-row", for: "weave-mode" }, sel),
+      el("p", { class: "solo" }, store.totalRight + " correct answers so far · " + done + " of " + total + " interface words in German" +
+        (store.weave === "auto" && nextAt ? " · next German words at " + nextAt : "") + ". Tap a German word to see the English."));
+    v.replaceChildren(...trainers.map((t) => t.progress()), lang, reset);
   }
 
   // =====================================================================
   //  Routing and wiring
   // =====================================================================
-  const VIEWS = ["articles", "plurals", "verbs", "rules", "progress"];
+  const VIEWS = ["articles", "plurals", "verbs", "saetze", "rules", "progress"];
   let view = "articles";
   function route() {
     let h = location.hash.slice(1);
     if (h === "practice") h = "articles";
     view = VIEWS.includes(h) ? h : "articles";
     document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== view; });
+    document.body.dataset.view = view;
     document.querySelectorAll("nav a").forEach((a) => {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
@@ -872,7 +1163,7 @@
     soundBtn.setAttribute("aria-pressed", String(on));
     soundBtn.setAttribute("aria-label", on ? "Sound is on. Tap to mute." : "Sound is off. Tap to turn it on.");
     soundBtn.querySelector(".ico").innerHTML = on ? SPEAKER_SVG : MUTED_SVG;
-    soundBtn.querySelector(".lbl").textContent = on ? "Sound on" : "Sound off";
+    soundBtn.querySelector(".lbl").replaceChildren(wv(on ? "Sound on" : "Sound off"));
     trainers.forEach((t) => t.updateSpeak());
   }
   soundBtn.onclick = () => {
@@ -896,10 +1187,17 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
-    const t = { articles, plurals, verbs }[view];
+    const t = { articles, plurals, verbs, saetze }[view];
     if (t) t.key(e);
   });
 
+  if (TEST) {
+    document.title = "Grammatika TEST";
+    const wrap = document.querySelector(".wrap");
+    if (wrap) wrap.prepend(el("p", { class: "test-strip" }, el("strong", { text: "TEST VERSION" }), " · progress here is separate from the real page"));
+  }
+
+  applyWeave();
   window.addEventListener("hashchange", route);
   route();
   trainers.forEach((t) => t.reset());
