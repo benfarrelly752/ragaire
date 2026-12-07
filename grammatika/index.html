@@ -419,6 +419,12 @@ body[data-view="rules"] .wrap { max-width: 1080px; }
 .step-res.no strong { color: var(--bad); }
 .step-res .right-ans { color: var(--good); }
 
+/* topic picker */
+.topic-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topic-lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 700; }
+.topic-select { flex: 1; min-width: 0; max-width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
@@ -517,6 +523,7 @@ header > .brand { min-width: 0; }
 <script src="plurals.js"></script>
 <script src="verbs.js"></script>
 <script src="saetze.js"></script>
+<script src="topics.js"></script>
 <script src="weave.js"></script>
 <script src="app.js"></script>
 

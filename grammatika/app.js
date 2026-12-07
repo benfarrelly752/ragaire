@@ -16,7 +16,7 @@
   // ---------- storage (wrapped: storage can be blocked) ----------
   function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }
-  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, skipRight: false, autoSpeak: true }, load());
+  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, topic: "all", skipRight: false, autoSpeak: true }, load());
 
   // ---------- helpers ----------
   const $ = (s) => document.querySelector(s);
@@ -245,6 +245,13 @@
     skipCb.onchange = () => { store.skipRight = skipCb.checked; save(); };
     const audioNote = el("p", { class: "hint audio-help" });
     audioNote.hidden = true;
+    if (cfg.topics) {
+      const sel = el("select", { id: cfg.id + "-topic", class: "topic-select", "data-topic": "" },
+        el("option", { value: "all", text: "All topics" }), TOPICS.map((t) => el("option", { value: t.id, text: t.name })));
+      sel.value = store.topic;
+      sel.onchange = () => setTopic(sel.value);
+      root.append(el("label", { class: "topic-row", for: sel.id }, el("span", { class: "topic-lbl" }, wv("Topic")), sel));
+    }
     root.append(
       el("div", { class: "strip" }, tally, modes),
       focusLine, quiz, audioNote, choices, result,
@@ -421,7 +428,7 @@
         const msg = {
           miss: ["No mistakes to practise", "Questions you get wrong show up here until you get them right twice in a row."],
           weak: ["Not enough answers yet", "Answer about 20 questions in All mode first. Then this mode picks the ones you miss most, plus more from your weakest rules."],
-          all: ["Nothing at this level yet", "Pick A1.1 for now. More levels are coming."]
+          all: ["Nothing to practise here yet", store.topic !== "all" ? "This topic has no questions for this trainer. Pick another topic, or All topics." : "Pick A1.1 for now. More levels are coming."]
         }[mode];
         quiz.replaceChildren(el("div", { class: "card empty" }, el("strong", { text: msg[0] }), msg[1]));
         choices.hidden = true;
@@ -584,6 +591,10 @@
   //  Articles
   // =====================================================================
   const words = () => LEVELS[store.level] || [];
+  // Topics (Kapitel 1–4 etc., topics.js). The trainers practise the chosen topic; the Rules page always shows everything.
+  const TOPICS = window.TOPICS || [];
+  const topicSet = () => { const t = TOPICS.find((x) => x.id === store.topic); return t ? new Set(t.words) : null; };
+  const topicWords = () => { const t = topicSet(); return t ? words().filter((w) => t.has(w.w)) : words(); };
   const parseParts = (p) => !p ? [] : p.split("|").map((seg) => {
     const [text, rawType = "stem", meaning = ""] = seg.split(":");
     const key = rawType.endsWith("!");
@@ -651,9 +662,9 @@
   }
 
   const articles = Trainer({
-    id: "articles", bucket: "stats", title: "Articles", unit: "words",
+    id: "articles", bucket: "stats", title: "Articles", unit: "words", topics: true,
     keysHint: "Keys: 1 = der, 2 = die, 3 = das, S = listen, Enter = next.",
-    items: words,
+    items: topicWords,
     key: (w) => w.w,
     ruleId: (w) => w.r,
     ruleTitle: (r) => RULES[r].title,
@@ -712,7 +723,9 @@
   function umlautOf(sg) {
     if (PL_STRESSED_END.has(sg)) return null;
     const stem = sg.replace(/(e|el|er|en)$/, "");
-    if ((stem.match(/[aeiouäöü]+/gi) || []).length !== 1) return null;
+    const groups = stem.match(/[aeiouäöüy]+/gi) || [];
+    // one syllable, and its vowel a plain a / o / u / au (not "ea" in Theater or "io" in Kiosk)
+    if (groups.length !== 1 || !/^(a|o|u|au)$/i.test(groups[0])) return null;
     for (let i = stem.length - 1; i >= 0; i--) {
       const c = stem[i];
       if (!TO_UMLAUT[c]) continue;
@@ -740,13 +753,16 @@
     const { stem, um, ending, replaced } = pluralParts(w.w, w.pl);
     if (replaced) return null;
     if (um >= 0) return stem.slice(0, um) + UML[stem[um]] + stem.slice(um + 1) + ending;
+    if (w.a === "die") return null;   // feminine -el/-er plurals never add an umlaut (Ampeln, Gabeln)
     const u = umlautOf(w.w);
     return u && w.pl.startsWith(w.w) ? u + w.pl.slice(w.w.length) : null;
   }
   // Believable mistakes only, most likely first: the umlaut trap, "no change", then a typical wrong ending.
   function pluralBelievable(w) {
     const sg = w.w, forms = [toggleUmlautPlural(w), sg];
-    if (/[aiouyé]$/i.test(sg)) forms.push(sg + "en");                                   // Auto → Autoen
+    if (/y$/i.test(sg)) forms.push(sg.slice(0, -1) + "ies");                             // Hobby → Hobbies (English spelling)
+    else if (/a$/i.test(sg)) forms.push(sg.slice(0, -1) + "en", sg + "s");               // Cola → Colen, Firma → Firmas
+    else if (/[iouyé]$/i.test(sg)) forms.push(sg + "en");                                // Auto → Autoen
     else if (/in$/.test(sg)) forms.push(sg + "en");                                     // Lehrerin → Lehrerinen
     else if (/um$/.test(sg)) forms.push(sg + "s");                                      // Museum → Museums
     else if (/e$/.test(sg)) forms.push(sg + "s");                                       // Lampe → Lampes
@@ -786,10 +802,11 @@
     return (um >= 0 ? "umlaut + " : "") + "-" + ending;
   }
 
-  let plCache = { level: null, items: [] };
-  function pluralItems() {
-    if (plCache.level !== store.level) {
-      plCache = { level: store.level, items: words().filter((w) => PLURALS[w.w]).map((w) => {
+  let plCache = { key: null, items: [] };
+  function pluralItems(all) {
+    const key = store.level + "|" + (all ? "all" : store.topic);
+    if (plCache.key !== key) {
+      plCache = { key, items: (all ? words() : topicWords()).filter((w) => PLURALS[w.w]).map((w) => {
         const [pl, pr, pnote] = PLURALS[w.w];
         return Object.assign({}, w, { pl, pr, pnote: pnote || "", cls: pluralClass(w.w, pl) });
       }) };
@@ -826,14 +843,14 @@
       if (h) more.push(el("p", { class: "rule-text" }, "Compound word: the plural follows the last word, ", el("strong", { text: cap(h.text) }), "."));
     }
     more.push(el("p", { class: "solo", text: "In the plural the article is always die, whatever the singular was." }));
-    const ex = pluralItems().filter((o) => o.pr === w.pr && o.w !== w.w && o.r !== "compound").slice(0, 4);
+    const ex = pluralItems(true).filter((o) => o.pr === w.pr && o.w !== w.w && o.r !== "compound").slice(0, 4);
     if (ex.length) more.push(el("ul", { class: "examples" }, el("li", { class: "lbl" }, wv("Same rule"), ":"),
       ex.map((o) => el("li", null, art(o.a, o.a), " " + o.w + " → ", art("die", "die"), " " + o.pl))));
     return { why: whyBox(pluralPartsNode(w), rule, firstSentence(rule.text), w.pnote), more };
   }
 
   const plurals = Trainer({
-    id: "plurals", bucket: "pstats", title: "Plurals", unit: "words",
+    id: "plurals", bucket: "pstats", title: "Plurals", unit: "words", topics: true,
     keysHint: "Keys: 1–3 pick the plural (or type it and press Enter), S = listen, Enter = next.",
     // New words, and words you just got wrong: choose from 3. Once you've got one right: type it.
     inputMode: (w, st) => (st.s >= 1 ? "type" : "choose"),
@@ -979,10 +996,11 @@
   // "a"/"an" go by sound: a university, a euro, an hour
   const aAn = (word) => (/^(uni|use|eu|one)/i.test(word) ? "a" : /^(hour|honest)/i.test(word) ? "an" : /^[aeiou]/i.test(word) ? "an" : "a");
 
-  let stCache = { level: null, items: [] };
+  let stCache = { key: null, items: [] };
   function satzItems() {
-    if (stCache.level !== store.level) {
-      const byWord = Object.fromEntries(words().map((w) => [w.w, w]));
+    const key = store.level + "|" + store.topic;
+    if (stCache.key !== key) {
+      const byWord = Object.fromEntries(topicWords().map((w) => [w.w, w]));
       const items = [];
       for (const t of SATZ_TEMPLATES) {
         const seen = new Set();
@@ -992,13 +1010,16 @@
           seen.add(name); items.push({ t, w });
         }
       }
-      stCache = { level: store.level, items };
+      stCache = { key, items };
     }
     return stCache.items;
   }
   const satzAnswer = (it) => FORMS[it.t.kind][it.t.case][it.w.a];
   const satzRule = (it) => (it.t.case === "nom" ? "nom_" + it.t.kind : it.w.a === "der" ? "akk_m" : "akk_fn");
-  const satzParts = (it) => { const [before, after] = it.t.de.split("___"); return { before, after: after.replace("{N}", it.w.w) }; };
+  // n-nouns add -(e)n in the accusative too: den Studenten, den Jungen, den Herrn, den Kollegen.
+  const N_NOUN_AKK = { Junge: "Jungen", Student: "Studenten", Herr: "Herrn", Kollege: "Kollegen", Name: "Namen", Buchstabe: "Buchstaben" };
+  const satzNoun = (it) => (it.t.case === "akk" && N_NOUN_AKK[it.w.w]) || it.w.w;
+  const satzParts = (it) => { const [before, after] = it.t.de.split("___"); return { before, after: after.replace("{N}", satzNoun(it)) }; };
   const satzWord = (it) => (it.t.de.startsWith("___") ? cap(satzAnswer(it)) : satzAnswer(it));
   function satzSay(it, filled) { const { before, after } = satzParts(it); return (before + (filled ? satzWord(it) : "…") + after).trim(); }
   function satzEn(it) { const n = shortEn(it.w.en); return it.t.en.replace("{a}", aAn(n)).replace("{N}", n); }
@@ -1029,12 +1050,13 @@
       el("p", null, el("strong", { text: TRIGGER[it.t.id] }), el("span", { class: "arrow", text: " → " }), wv(CASE_NAME[it.t.case])),
       el("p", null, el("strong", null, art(w.a, w.a), " " + w.w), el("span", { class: "arrow", text: " → " }),
         el("strong", { class: "f-ans c-" + w.a, text: ans })));
-    const note = it.t.case === "akk" && w.a !== "der" ? w.a + " words don't change in the accusative." : "";
+    const note = satzNoun(it) !== w.w ? w.w + " is an n-noun: in the accusative the noun changes too, " + (it.t.kind === "def" ? "den " : "einen ") + satzNoun(it) + "."
+      : it.t.case === "akk" && w.a !== "der" ? w.a + " words don't change in the accusative." : "";
     return { why: whyBox(formula, rule, it.t.why, note), more: [satzTable(it), el("p", { class: "rule-text", text: rule.text })] };
   }
 
   const saetze = Trainer({
-    id: "saetze", bucket: "sstats", title: "Sätze", unit: "sentences",
+    id: "saetze", bucket: "sstats", title: "Sätze", unit: "sentences", topics: true,
     // Prefer nouns whose article you already know: der Tisch comes back as den Tisch.
     weightBoost: (it) => { const a = store.stats[it.w.w]; if (!a) return 1; if (a.s >= 1) return 2.5; return a.x > a.c ? 0.6 : 1; },
     keysHint: "Keys: 1–4 pick the article, S = listen, Enter = next.",
@@ -1070,7 +1092,7 @@
     store[bucketName][w.w] = st; save();
   }
   const nomen = Trainer({
-    id: "nomen", bucket: "nstats", title: "Nomen", unit: "nouns",
+    id: "nomen", bucket: "nstats", title: "Nomen", unit: "nouns", topics: true,
     keysHint: "Keys: 1–3 pick (or type the plural and press Enter), S = listen, Enter = next.",
     items: pluralItems,
     key: (w) => w.w,
@@ -1126,7 +1148,7 @@
   // =====================================================================
   function renderRules() {
     const v = $("#rules-view");
-    const list = words(), pitems = pluralItems();
+    const list = words(), pitems = pluralItems(true);
     // One rule as a compact row: name + how reliable + examples; tap to read the explanation.
     const ruleRow = (title, sure, examples, text) => el("details", { class: "rrow" },
       el("summary", null, el("span", { class: "rrow-t", text: title }),
@@ -1282,6 +1304,12 @@
   }
   if (!(LEVELS[store.level] || []).length) store.level = "A1.1";
   levelSel.value = store.level;
+  // One topic for all noun trainers; every picker shows the same choice.
+  function setTopic(id) {
+    store.topic = id; save();
+    document.querySelectorAll(".topic-select").forEach((sel) => { sel.value = id; });
+    trainers.forEach((t) => { if (t.cfg.topics) t.reset(); });
+  }
   levelSel.onchange = () => { store.level = levelSel.value; save(); trainers.forEach((t) => t.reset()); route(); };
 
   document.addEventListener("keydown", (e) => {

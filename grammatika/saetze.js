@@ -17,15 +17,19 @@
 */
 
 window.SATZ_GROUPS = {
-  place:  ["Bahnhof", "Supermarkt", "Park", "Bäckerei", "Bank", "Apotheke", "Schule", "Universität", "Kirche", "Kino", "Museum", "Restaurant", "Hotel", "Café", "Haltestelle", "Büro"],
+  place:  ["Bahnhof", "Supermarkt", "Park", "Bäckerei", "Bank", "Apotheke", "Schule", "Universität", "Kirche", "Kino", "Museum", "Restaurant", "Hotel", "Café", "Haltestelle", "Büro",
+           "Bibliothek", "Markt", "Rathaus", "Theater", "Flughafen", "Schwimmbad", "Kiosk", "Metzgerei", "Hafen", "Brücke", "Turm"],
   room:   ["Küche", "Bad", "Toilette", "Dusche", "Schlafzimmer", "Wohnzimmer", "Kinderzimmer", "Balkon", "Garten"],
-  thing:  ["Tisch", "Stuhl", "Stift", "Kuli", "Kugelschreiber", "Bleistift", "Schlüssel", "Computer", "Laptop", "Fernseher", "Wecker", "Lampe", "Tasche", "Uhr", "Buch", "Heft", "Wörterbuch", "Handy", "Fahrrad", "Auto", "Ticket", "Radio", "Tasse", "Flasche", "Zeitung", "Glas"],
+  thing:  ["Tisch", "Stuhl", "Stift", "Kuli", "Kugelschreiber", "Bleistift", "Schlüssel", "Computer", "Laptop", "Fernseher", "Wecker", "Lampe", "Tasche", "Uhr", "Buch", "Heft", "Wörterbuch", "Handy", "Fahrrad", "Auto", "Ticket", "Radio", "Tasse", "Flasche", "Zeitung", "Glas",
+           "Fahrkarte", "Gabel", "Messer", "Löffel", "Teller", "Gitarre", "Dose"],
   home:   ["Tisch", "Stuhl", "Lampe", "Sofa", "Bett", "Regal", "Schrank", "Kühlschrank", "Fernseher", "Computer", "Handy", "Auto", "Fahrrad", "Tasche", "Uhr", "Laptop", "Küche", "Wohnung", "Haus", "Zimmer", "Bad"],
-  food:   ["Apfel", "Banane", "Tomate", "Brot", "Brötchen", "Ei", "Salat", "Kuchen", "Pizza", "Suppe", "Wurst", "Hähnchen", "Fisch"],
-  drink:  ["Kaffee", "Tee", "Saft", "Wein", "Bier", "Wasser"],
+  food:   ["Apfel", "Banane", "Tomate", "Brot", "Brötchen", "Ei", "Salat", "Kuchen", "Pizza", "Suppe", "Wurst", "Hähnchen", "Fisch",
+           "Orange", "Birne", "Zitrone", "Gurke", "Zwiebel", "Karotte"],
+  drink:  ["Kaffee", "Tee", "Saft", "Wein", "Bier", "Wasser", "Cola", "Limonade"],
   animal: ["Hund", "Katze"],
   family: ["Bruder", "Schwester", "Sohn", "Tochter", "Onkel", "Tante", "Freund", "Freundin", "Kind", "Opa", "Oma"],
-  person: ["Lehrer", "Lehrerin", "Arzt", "Ärztin", "Student", "Studentin", "Kellner", "Verkäufer", "Verkäuferin", "Koch", "Köchin", "Mann", "Frau", "Junge", "Mädchen", "Baby"]
+  person: ["Lehrer", "Lehrerin", "Arzt", "Ärztin", "Student", "Studentin", "Kellner", "Verkäufer", "Verkäuferin", "Koch", "Köchin", "Mann", "Frau", "Junge", "Mädchen", "Baby",
+           "Herr", "Kollege", "Kollegin", "Ingenieur", "Ingenieurin", "Friseur", "Friseurin", "Programmierer", "Fahrer"]
 };
 
 window.SATZ_TEMPLATES = [
