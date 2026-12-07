@@ -16,7 +16,7 @@
   // ---------- storage (wrapped: storage can be blocked) ----------
   function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }
-  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, skipRight: false, autoSpeak: true }, load());
+  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, skipRight: false, autoSpeak: true }, load());
 
   // ---------- helpers ----------
   const $ = (s) => document.querySelector(s);
@@ -219,6 +219,10 @@
     const T = { cfg, stat };
     let mode = "all", current = null, answered = false, focus = null;
     let inputMode = "choose", typeForm = null, typeInput = null;   // "type": the learner writes the answer
+    // Multi-step cards (Nomen: article, then plural). Without cfg.steps a card has one step: cfg itself.
+    const steps = cfg.steps || null;
+    let step = 0, stepRes = [], stepPick = [];
+    const S = () => (steps ? steps[step] : cfg);
     let session = { n: 0, right: 0, streak: 0, best: 0 }, recent = [], retry = [], newBest = false;
 
     // ----- DOM -----
@@ -251,7 +255,8 @@
       el("p", { class: "hint keys", text: cfg.keysHint }));
 
     // ----- choosing questions -----
-    function weight(it) {
+    function weight(it) { return baseWeight(it) * (cfg.weightBoost ? cfg.weightBoost(it) : 1); }
+    function baseWeight(it) {
       const s = stat(it);
       if (s.c + s.x === 0) return 3;
       if (s.s >= MASTERED) return 0.35;
@@ -318,7 +323,7 @@
     // ----- showing a question -----
     const FADE_AT = 3; // right this many times in a row → the English hint is hidden
     function renderCard(ok) {
-      const card = el("div", { class: "card" + (ok === true ? " is-ok" : ok === false ? " is-no" : "") }, cfg.card(current, answered, inputMode));
+      const card = el("div", { class: "card" + (ok === true ? " is-ok" : ok === false ? " is-no" : "") }, cfg.card(current, answered, inputMode, step, stepRes));
       if (ok !== undefined) card.prepend(el("span", { class: "verdict-badge", "aria-hidden": "true", text: ok ? "✓" : "✗" }));
       // Fading English: once you know the word, hide the translation; you can still peek.
       if (!answered && stat(current).s >= FADE_AT) {
@@ -356,7 +361,7 @@
       const check = el("button", { type: "submit", class: "btn check-btn" }, wv("Check"));
       let almostUsed = false;
       const form = el("form", { class: "type-form", autocomplete: "off" },
-        el("label", { class: "type-row", for: input.id }, cfg.typePrefix ? el("span", { class: "type-art", text: cfg.typePrefix(current) }) : null, input),
+        el("label", { class: "type-row", for: input.id }, S().typePrefix ? el("span", { class: "type-art", text: S().typePrefix(current) }) : null, input),
         keys, el("div", { class: "type-actions" }, hint, check));
       input.oninput = () => { hint.textContent = ""; };
       form.onsubmit = (e) => {
@@ -364,12 +369,43 @@
         if (answered) return;
         const v = input.value.trim();
         if (!v) { hint.textContent = "Type your answer first."; input.focus(); return; }
-        const res = cfg.check(current, v);
+        const res = S().check(current, v);
         if (res === "almost" && !almostUsed) { almostUsed = true; hint.textContent = "Almost: one letter in the stem is off. Try again."; input.focus(); return; }
-        answer(res === "right" ? cfg.correct(current) : v);
+        answer(res === "right" ? S().correct(current) : v);
       };
       typeForm = form; typeInput = input;
       return form;
+    }
+
+    // The answer area for the current step: buttons, or the typing box.
+    function renderChoices() {
+      const st = S();
+      inputMode = mode === "type" ? "type" : st.inputMode ? st.inputMode(current, stat(current)) : "choose";
+      typeForm = typeInput = null;
+      choices.classList.toggle("typing", inputMode === "type");
+      if (inputMode === "type") choices.replaceChildren(buildTypeForm());
+      else {
+        const opts = st.choices(current);
+        choices.style.setProperty("--cols", st.cols ? st.cols(opts.length) : opts.length);
+        choices.replaceChildren(...opts.map((o, i) => {
+          const b = el("button", { type: "button", class: "choice" + (o.a ? "" : " plain"), "data-v": o.v }, el("span", { class: "lab", text: o.label }), el("kbd", { text: String(i + 1) }));
+          if (o.a) b.setAttribute("data-a", o.a);
+          b.onclick = () => answer(o.v);
+          return b;
+        }));
+      }
+      choices.hidden = false;
+    }
+    function markChoices(v, right, ok) {
+      if (typeForm) {
+        typeForm.classList.add(ok ? "is-ok" : "is-no");
+        typeForm.querySelectorAll("input, button").forEach((n) => { n.disabled = true; });
+      } else for (const b of choices.children) {
+        b.disabled = true;
+        if (b.dataset.v === right) b.classList.add("is-right");
+        else if (b.dataset.v === v) b.classList.add("is-wrong");
+        else b.classList.add("is-dim");
+      }
     }
 
     function show() {
@@ -392,21 +428,8 @@
         renderTally();
         return;
       }
-      inputMode = mode === "type" ? "type" : cfg.inputMode ? cfg.inputMode(current, stat(current)) : "choose";
-      typeForm = typeInput = null;
-      choices.classList.toggle("typing", inputMode === "type");
-      if (inputMode === "type") choices.replaceChildren(buildTypeForm());
-      else {
-        const opts = cfg.choices(current);
-        choices.style.setProperty("--cols", cfg.cols ? cfg.cols(opts.length) : opts.length);
-        choices.replaceChildren(...opts.map((o, i) => {
-          const b = el("button", { type: "button", class: "choice" + (o.a ? "" : " plain"), "data-v": o.v }, el("span", { class: "lab", text: o.label }), el("kbd", { text: String(i + 1) }));
-          if (o.a) b.setAttribute("data-a", o.a);
-          b.onclick = () => answer(o.v);
-          return b;
-        }));
-      }
-      choices.hidden = false;
+      step = 0; stepRes = []; stepPick = [];
+      renderChoices();
       renderCard();
       if (typeInput) typeInput.focus({ preventScroll: true });
       recent.push(cfg.key(current)); if (recent.length > 6) recent.shift();
@@ -415,25 +438,32 @@
 
     function answer(v) {
       if (answered || !current) return;
+      // A step before the last: show that step's result on the card, then move on to the next step.
+      if (steps && step < steps.length - 1) {
+        const okStep = v === S().correct(current);
+        stepRes.push(okStep); stepPick.push(v);
+        if (cfg.onStep) cfg.onStep(current, step, okStep);
+        markChoices(v, S().correct(current), okStep);
+        if (store.autoSpeak && cfg.sayStep) Speech.say(cfg.sayStep(current, step));
+        step++;
+        renderCard();
+        const here = current;
+        setTimeout(() => { if (current === here && !answered) { renderChoices(); if (typeInput) typeInput.focus({ preventScroll: true }); } }, okStep ? 350 : 900);
+        return;
+      }
       answered = true;
-      const it = current, right = cfg.correct(it), ok = v === right;
+      const it = current, right = S().correct(it), okLast = v === right;
+      if (steps) { stepRes.push(okLast); stepPick.push(v); if (cfg.onStep) cfg.onStep(it, step, okLast); }
+      const ok = steps ? stepRes.every(Boolean) : okLast;
       const s = Object.assign({ c: 0, x: 0, s: 0 }, bucket()[cfg.key(it)]);
       if (ok) { s.c++; s.s++; } else { s.x++; s.s = 0; retry.push({ it, due: session.n + 1 + RETRY_GAP }); }
       // Picked right from the options? Bring the word back soon as a typing card (choose → type).
-      if (ok && inputMode === "choose" && cfg.inputMode && mode !== "type") retry.push({ it, due: session.n + 1 + TYPE_GAP });
+      if (ok && inputMode === "choose" && S().inputMode && mode !== "type") retry.push({ it, due: session.n + 1 + TYPE_GAP });
       bucket()[cfg.key(it)] = s; save();
       session.n++; newBest = false;
       if (ok) { countRight(); session.right++; session.streak++; if (session.streak > session.best) { session.best = session.streak; newBest = session.best >= 3; } } else session.streak = 0;
 
-      if (typeForm) {
-        typeForm.classList.add(ok ? "is-ok" : "is-no");
-        typeForm.querySelectorAll("input, button").forEach((n) => { n.disabled = true; });
-      } else for (const b of choices.children) {
-        b.disabled = true;
-        if (b.dataset.v === right) b.classList.add("is-right");
-        else if (b.dataset.v === v) b.classList.add("is-wrong");
-        else b.classList.add("is-dim");
-      }
+      markChoices(v, right, okLast);
       renderCard(ok);
       renderTally();
       if (store.autoSpeak) Speech.say(cfg.sayAfter(it));
@@ -441,8 +471,9 @@
       if (ok && store.skipRight) { setTimeout(show, 650); return; }
       const verdict = el("p", { class: "verdict " + (ok ? "ok" : "no") },
         ok ? el("strong", { text: "✓ Richtig!" }) : el("strong", null, "✗ ", wv("Not quite")),
-        ok ? null : el("span", null, " · ", wv(typeForm ? "you typed" : "you picked"), " ", el("span", { class: "picked", text: cfg.choiceText(v) })));
-      const { why, more } = cfg.explain(it, v, ok);
+        ok ? null : el("span", null, " · ", wv(typeForm ? "you typed" : "you picked"), " ",
+          el("span", { class: "picked", text: steps ? stepPick.filter((p, i) => !stepRes[i]).join(", ") : cfg.choiceText(v) })));
+      const { why, more } = cfg.explain(it, v, ok, stepRes);
       const nodes = [verdict, why];
       if (more.length) nodes.push(el("details", { class: "more" }, el("summary", null, wv(cfg.moreLabel || "More: examples and the full rule")), ...more));
       result.replaceChildren(...nodes);
@@ -1000,6 +1031,8 @@
 
   const saetze = Trainer({
     id: "saetze", bucket: "sstats", title: "Sätze", unit: "sentences",
+    // Prefer nouns whose article you already know: der Tisch comes back as den Tisch.
+    weightBoost: (it) => { const a = store.stats[it.w.w]; if (!a) return 1; if (a.s >= 1) return 2.5; return a.x > a.c ? 0.6 : 1; },
     keysHint: "Keys: 1–4 pick the article, S = listen, Enter = next.",
     items: satzItems,
     key: (it) => it.t.id + "|" + it.w.w,
@@ -1021,7 +1054,67 @@
     itemLabel: (it) => el("span", { text: satzSay(it, true) })
   });
 
-  const trainers = [articles, plurals, verbs, saetze];
+
+  // =====================================================================
+  //  Nomen: the whole noun on one card — ① article, ② plural (der Tisch, die Tische)
+  // =====================================================================
+  const scoreOf = (bucketName, w) => store[bucketName][w.w] || { c: 0, x: 0, s: 0 };
+  // Each part also counts in the Articles / Plurals scores, so Stats and Weakest stay meaningful.
+  function bumpScore(bucketName, w, ok) {
+    const st = Object.assign({ c: 0, x: 0, s: 0 }, store[bucketName][w.w]);
+    if (ok) { st.c++; st.s++; } else { st.x++; st.s = 0; }
+    store[bucketName][w.w] = st; save();
+  }
+  const nomen = Trainer({
+    id: "nomen", bucket: "nstats", title: "Nomen", unit: "nouns",
+    keysHint: "Keys: 1–3 pick (or type the plural and press Enter), S = listen, Enter = next.",
+    items: pluralItems,
+    key: (w) => w.w,
+    ruleId: (w) => w.r,
+    ruleTitle: (r) => RULES[r].title,
+    ruleColor: (r) => (RULES[r].a ? "var(--" + RULES[r].a + ")" : "var(--none)"),
+    steps: [
+      { choices: () => ARTICLES.map((a) => ({ v: a, label: a, a })), correct: (w) => w.a },
+      { choices: pluralOptions, cols: () => 2, correct: (w) => w.pl,
+        // plural: options while it's new; typed once you've got that plural right
+        inputMode: (w) => (scoreOf("pstats", w).s >= 1 ? "type" : "choose"),
+        typePrefix: () => "die",
+        check: (w, typed) => checkTyped(w.pl, pluralParts(w.w, w.pl).stem, typed) }
+    ],
+    onStep: (w, i, ok) => bumpScore(i === 0 ? "stats" : "pstats", w, ok),
+    card: (w, done, how, stepNow, res) => {
+      const prompt = stepNow === 0 && !done ? "Which article?" : done ? "Nomen" : how === "type" ? "Type the plural" : "And the plural?";
+      const known = done || stepNow > 0;
+      const mark = known && res.length ? el("span", { class: "step-mark " + (res[0] ? "ok" : "no"), "aria-label": res[0] ? "article right" : "article wrong", text: res[0] ? "✓" : "✗" }) : null;
+      const nodes = [
+        el("span", { class: "prompt-label" }, wv(prompt)),
+        el("div", { class: "noun" + lenClass(w.w) },
+          known ? el("span", { class: "c-" + w.a, text: w.a }) : el("span", { class: "blank", text: "der" }), el("span", { text: w.w }), mark),
+        el("span", { class: "en en-fade", text: w.en })];
+      if (done) nodes.push(el("div", { class: "noun noun-pl" + lenClass(w.pl) }, art("die", "die"), " ", pluralWordNode(w)));
+      else if (stepNow === 1 && how !== "type") nodes.push(el("div", { class: "noun noun-pl" }, art("die", "die"), " ", el("span", { class: "blank", "aria-label": "gap", text: "Plural" })));
+      return nodes;
+    },
+    sayBefore: (w) => w.w,
+    sayStep: (w) => w.a + " " + w.w,
+    sayAfter: (w) => w.a + " " + w.w + ", die " + w.pl,
+    answerNode: (w) => el("strong", null, withArt(w), ", ", art("die", "die"), " " + w.pl),
+    choiceText: (v) => v,
+    // Explain whatever went wrong; when both were right, a one-line reminder of both rules.
+    explain: (w, v, ok, res) => {
+      const a = articleWhy(w), p = pluralWhy(w);
+      const boxes = [];
+      if (!res[0]) boxes.push(a.why);
+      if (!res[1]) boxes.push(p.why);
+      if (ok) boxes.push(el("p", { class: "why-line nomen-sum" }, el("strong", null, withArt(w)), " · " + shortTitleOf(RULES[w.r] || RULES.none) + "   ",
+        el("strong", null, art("die", "die"), " " + w.pl), " · " + pluralPattern(w)));
+      return { why: el("div", { class: "why-stack" }, boxes), more: [...a.more, ...p.more] };
+    },
+    itemLabel: (w) => el("span", null, withArt(w), ", die " + w.pl)
+  });
+  function shortTitleOf(rule) { return rule.title.replace(/\s*→\s*(often\s+)?(der|die|das)$/, ""); }
+
+  const trainers = [nomen, articles, plurals, verbs, saetze];
 
   // =====================================================================
   //  Rules page
@@ -1116,7 +1209,7 @@
     } else {
       const yes = el("button", { type: "button", class: "btn danger", text: "Yes, delete my progress" });
       const no = el("button", { type: "button", class: "btn ghost", text: "Cancel" });
-      yes.onclick = () => { store.stats = {}; store.pstats = {}; store.vstats = {}; save(); trainers.forEach((t) => t.reset()); confirmReset = false; renderProgress(); };
+      yes.onclick = () => { store.stats = {}; store.pstats = {}; store.vstats = {}; store.sstats = {}; store.nstats = {}; store.totalRight = 0; save(); trainers.forEach((t) => t.reset()); confirmReset = false; renderProgress(); };
       no.onclick = () => { confirmReset = false; renderProgress(); };
       reset.append(el("span", { class: "hint", text: "This clears every score on this device." }), yes, no);
     }
@@ -1139,16 +1232,17 @@
   // =====================================================================
   //  Routing and wiring
   // =====================================================================
-  const VIEWS = ["articles", "plurals", "verbs", "saetze", "rules", "progress"];
-  let view = "articles";
+  const VIEWS = ["nomen", "articles", "plurals", "verbs", "saetze", "rules", "progress"];
+  let view = "nomen";
   function route() {
     let h = location.hash.slice(1);
-    if (h === "practice") h = "articles";
-    view = VIEWS.includes(h) ? h : "articles";
+    if (h === "practice") h = "nomen";
+    view = VIEWS.includes(h) ? h : "nomen";
+    const tab = view === "articles" || view === "plurals" ? "nomen" : view;   // practise-one-part pages live under Nomen
     document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== view; });
     document.body.dataset.view = view;
     document.querySelectorAll("nav a").forEach((a) => {
-      if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      if (a.dataset.view === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     trainers.forEach((t) => t.syncToggles());
     if (view === "rules") renderRules();
@@ -1187,7 +1281,7 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
-    const t = { articles, plurals, verbs, saetze }[view];
+    const t = { nomen, articles, plurals, verbs, saetze }[view];
     if (t) t.key(e);
   });
 

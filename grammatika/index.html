@@ -403,6 +403,16 @@ body[data-view="rules"] .wrap { max-width: 1080px; }
 .rcard.rlist { gap: 0; padding-block: 4px; }
 @media (max-width: 640px) { .rcols, .rcards { grid-template-columns: minmax(0, 1fr); } }
 
+/* Nomen card */
+.parts-links { margin: 0 0 12px; font-size: .85rem; color: var(--muted); }
+.parts-links a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
+.noun-pl { font-size: clamp(1.7rem, 7vw, 2.8rem); margin-top: 4px; }
+.noun-pl.long { font-size: clamp(1.5rem, 6vw, 2.5rem); } .noun-pl.xlong { font-size: clamp(1.3rem, 5.2vw, 2.2rem); }
+.step-mark { font-size: .55em; align-self: center; width: 1.5em; height: 1.5em; border-radius: 50%; display: inline-grid; place-items: center; color: var(--surface); background: var(--good); }
+.step-mark.no { background: var(--bad); }
+.why-stack { display: flex; flex-direction: column; gap: 10px; }
+.nomen-sum { padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+
 /* compact answer feedback */
 .result { gap: 10px; }
 .verdict { margin: 0; color: var(--muted); }
@@ -474,16 +484,23 @@ header > .brand { min-width: 0; }
   </header>
 
   <nav aria-label="Sections">
-    <a href="#articles" data-view="articles"><span data-weave="Articles">Articles</span></a>
-    <a href="#plurals" data-view="plurals"><span data-weave="Plurals">Plurals</span></a>
+    <a href="#nomen" data-view="nomen">Nomen</a>
     <a href="#verbs" data-view="verbs"><span data-weave="Verbs">Verbs</span></a>
     <a href="#saetze" data-view="saetze">Sätze</a>
     <a href="#rules" data-view="rules"><span data-weave="Rules">Rules</span></a>
     <a href="#progress" data-view="progress"><span data-weave="Stats">Stats</span></a>
   </nav>
 
-  <main data-panel="articles"><div class="feedback trainer" id="tr-articles"></div></main>
-  <main data-panel="plurals" hidden><div class="feedback trainer" id="tr-plurals"></div></main>
+  <main data-panel="nomen">
+    <p class="parts-links"><span data-weave="Practise one part">Practise one part</span>:
+      <a href="#articles"><span data-weave="Articles only">Articles only</span></a> ·
+      <a href="#plurals"><span data-weave="Plurals only">Plurals only</span></a></p>
+    <div class="feedback trainer" id="tr-nomen"></div>
+  </main>
+  <main data-panel="articles" hidden>
+    <p class="parts-links"><a href="#nomen">← Nomen</a> · <span data-weave="Articles only">Articles only</span></p><div class="feedback trainer" id="tr-articles"></div></main>
+  <main data-panel="plurals" hidden>
+    <p class="parts-links"><a href="#nomen">← Nomen</a> · <span data-weave="Plurals only">Plurals only</span></p><div class="feedback trainer" id="tr-plurals"></div></main>
   <main data-panel="verbs" hidden><div class="feedback trainer" id="tr-verbs"></div></main>
   <main data-panel="saetze" hidden><div class="feedback trainer" id="tr-saetze"></div></main>
   <main data-panel="rules" hidden><div class="feedback" id="rules-view"></div></main>
