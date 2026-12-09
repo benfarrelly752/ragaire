@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1e1e1e">
+<title>Tonika</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="transport">
+  <button class="icon only-phone" id="menuBtn" aria-label="Lessons">☰</button>
+  <span class="logo">tonika</span>
+  <button class="tbtn" id="playBtn" title="Play / stop (Space)">▶</button>
+  <label class="tfield" title="Tempo">
+    <input id="bpm" type="number" min="50" max="200" value="90"><span>BPM</span>
+  </label>
+  <label class="tfield only-wide" title="Swing">
+    <span>swing</span><input id="swing" type="range" min="0" max="60" value="0">
+  </label>
+  <label class="tfield" title="Hints">
+    <span class="only-wide">hints</span>
+    <select id="hints">
+      <option value="1">full</option>
+      <option value="2">part</option>
+      <option value="3">none</option>
+    </select>
+  </label>
+  <button class="tbtn only-wide" id="undoBtn" title="Undo (Ctrl+Z)">↶</button>
+  <span class="spacer"></span>
+  <span class="streak only-wide" id="streak" title="Streak / best"></span>
+  <button class="icon" id="themeBtn" title="Light / dark">◐</button>
+</header>
+
+<div class="main">
+  <aside class="browser" id="browser">
+    <input id="search" type="search" placeholder="search glossary…" autocomplete="off">
+    <div id="searchResults"></div>
+    <nav id="lessonList"></nav>
+    <div class="browser-foot">
+      <button class="link" id="exportBtn">export progress</button>
+      <label class="link">import<input type="file" id="importFile" accept=".json" hidden></label>
+      <button class="link" id="refreshBtn" title="Re-drill what you miss most">refresh mode</button>
+    </div>
+  </aside>
+
+  <section class="stage">
+    <div class="crumbs" id="crumbs"></div>
+    <h1 id="title"></h1>
+    <p class="intro" id="intro"></p>
+    <div class="work" id="work"></div>
+    <div class="actions" id="actions">
+      <button class="btn" id="showBtn">show me</button>
+      <button class="btn" id="clearBtn">clear</button>
+      <button class="btn primary" id="checkBtn">check</button>
+      <button class="btn" id="nextBtn">next →</button>
+    </div>
+  </section>
+</div>
+
+<footer class="info" id="info">
+  <div class="info-body" id="infoBody"></div>
+  <div class="inlive" id="inLive"></div>
+</footer>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-card">
+    <button class="icon close" id="sheetClose" aria-label="Close">×</button>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+<script src="audio.js"></script>
+<script src="glossary.js"></script>
+<script src="lessons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

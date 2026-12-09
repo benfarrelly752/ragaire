@@ -45,6 +45,9 @@ does NOT load site.js).
 Grammatika repo (https://github.com/benfarrelly752/Grammatika) by its `publish-to-ragaire.ps1`,
 which overwrites this folder. Don't edit it here; change it in that repo.
 
+`tonika/` is the music production trainer (hidden, not in NAV). Unlike grammatika it lives
+here: edit it in place. Lessons are in `tonika/lessons.js`; see `tonika/README.md`.
+
 ## Asset pipeline
 
 - `assets/web/` — optimized copies, the ONLY thing pages reference. Committed.
