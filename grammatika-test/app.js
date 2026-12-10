@@ -16,7 +16,7 @@
   // ---------- storage (wrapped: storage can be blocked) ----------
   function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }
-  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, topic: "all", typing: {}, skipRight: false, autoSpeak: true }, load());
+  const store = Object.assign({ level: "A1.1", stats: {}, pstats: {}, vstats: {}, sstats: {}, nstats: {}, topic: "all", focus: "mixed", typing: {}, skipRight: false, autoSpeak: true }, load());
 
   // ---------- helpers ----------
   const $ = (s) => document.querySelector(s);
@@ -217,6 +217,8 @@
     const bucket = () => store[cfg.bucket];
     const stat = (it) => bucket()[cfg.key(it)] || { c: 0, x: 0, s: 0 };
     const T = { cfg, stat };
+    // The questions in play: the topic's items, narrowed by the Focus picker (one rule, exceptions…).
+    const itemsNow = () => (cfg.focus ? applyFocus(cfg.items()) : cfg.items());
     let mode = "all", current = null, answered = false, focus = null;
     let inputMode = "choose", typeForm = null, typeInput = null;   // "type": the learner writes the answer
     // Multi-step cards (Nomen: article, then plural). Without cfg.steps a card has one step: cfg itself.
@@ -248,6 +250,8 @@
     // Noun trainers: a chip with the current topic's picture; it opens the topic tree.
     const topicChip = cfg.topics ? el("a", { href: "#themen", class: "topic-chip" }) : null;
     if (topicChip) root.append(topicChip);
+    const focusPick = cfg.focus ? FocusPicker(cfg) : null;
+    if (focusPick) root.append(focusPick.node);
     root.append(
       el("div", { class: "strip" }, tally, modes),
       focusLine, quiz, audioNote, choices, result,
@@ -269,7 +273,7 @@
 
     // Weakest = the questions you miss most + more from your weakest rules.
     function computeWeak() {
-      const items = cfg.items();
+      const items = itemsNow();
       const missed = items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < MASTERED; })
         .sort((a, b) => badness(b) - badness(a)).slice(0, 10);
       const agg = {};
@@ -292,7 +296,7 @@
     }
 
     function pool() {
-      const items = cfg.items();
+      const items = itemsNow();
       if (mode === "miss") return items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; });
       if (mode === "weak") return focus ? focus.items : [];   // "type" uses every item, like "all"
       return items;
@@ -501,7 +505,8 @@
 
     function renderTally() {
       if (topicChip) fillTopicChip(topicChip);
-      const items = cfg.items();
+      if (focusPick) focusPick.update();
+      const items = itemsNow();
       const misses = items.filter((it) => { const s = stat(it); return s.x > 0 && s.s < 2; }).length;
       modeBtns.all.replaceChildren(wv("All"));
       modeBtns.weak.replaceChildren(wv("Weakest"));
@@ -592,6 +597,70 @@
   const TOPICS = window.TOPICS || [];
   const topicSet = () => { const t = TOPICS.find((x) => x.id === store.topic); return t ? new Set(t.words) : null; };
   const topicWords = () => { const t = topicSet(); return t ? words().filter((w) => t.has(w.w)) : words(); };
+
+  // ----- Focus: practise one rule, the exceptions, or the no-rule words, then mix -----
+  // Exceptions: words that break a rule you'd expect (a trap note), or end in -e / -a / -o / -um
+  // with the "wrong" article (der Name, das Sofa, der Euro).
+  const SURFACE = { e: /[^e]e$/, a: /a$/, o: /o$/, um: /um$/ };
+  function isException(w) {
+    if (w.note && /trap|exception|but is|beats/i.test(w.note)) return true;
+    const last = w.r === "compound" && w.p ? w.p.split("|").pop().split(":")[0] : w.w;
+    return Object.keys(SURFACE).some((k) => SURFACE[k].test(last) && RULES[k].a !== w.a && w.r !== k);
+  }
+  const FOCUS_READY = 0.8;   // this share of a group's words right twice in a row → "ready to mix"
+  function focusTest(f) {
+    if (f === "exc") return isException;
+    if (f === "none") return (w) => w.r === "none";
+    if (f && f.startsWith("rule:")) { const r = f.slice(5); return (w) => w.r === r; }
+    return null;
+  }
+  function applyFocus(list) {
+    const t = focusTest(store.focus);
+    if (!t) return list;
+    const out = list.filter(t);
+    return out.length ? out : list;   // nothing of that kind in this topic → everything
+  }
+  function knownShare(list) { return list.length ? list.filter((w) => (store.stats[w.w] || {}).s >= 2).length / list.length : 0; }
+  function setFocus(f) {
+    store.focus = f; save();
+    trainers.forEach((t) => { if (t.cfg.focus) t.reset(); });
+  }
+  function FocusPicker(cfg) {
+    const sel = el("select", { class: "focus-sel", "aria-label": "What to practise" });
+    sel.onchange = () => setFocus(sel.value);
+    const lbl = el("span", { class: "focus-lbl" });
+    const status = el("p", { class: "focus-status" }); status.hidden = true;
+    const node = el("div", { class: "focus-pick" }, el("label", { class: "focus-row" }, lbl, sel), status);
+    function opt(v, text) { return el("option", { value: v, text }); }
+    function update() {
+      const all = cfg.items();
+      lbl.replaceChildren(wv("Focus"), ":");
+      const groups = {};
+      for (const w of all) if (w.r !== "none") (groups[w.r] = groups[w.r] || []).push(w);
+      const exc = all.filter(isException), none = all.filter((w) => w.r === "none");
+      const tick = (list) => (list.length && knownShare(list) >= FOCUS_READY ? "  ✓" : "");
+      const ruleIds = Object.keys(RULES).filter((r) => groups[r]);
+      const opts = [opt("mixed", "Mixed: every rule (" + all.length + ")")];
+      if (exc.length) opts.push(opt("exc", "Exceptions only (" + exc.length + ")" + tick(exc)));
+      if (none.length) opts.push(opt("none", "No-rule words (" + none.length + ")" + tick(none)));
+      opts.push(el("optgroup", { label: "One rule at a time" }, ruleIds.map((r) => opt("rule:" + r, RULES[r].title + " (" + groups[r].length + ")" + tick(groups[r])))));
+      sel.replaceChildren(...opts);
+      const t = focusTest(store.focus);
+      const list = t ? all.filter(t) : [];
+      sel.value = list.length ? store.focus : "mixed";
+      if (!list.length) { status.hidden = true; return; }
+      const share = knownShare(list), known = Math.round(share * list.length);
+      const bits = [el("span", null, known + " / " + list.length + " known")];
+      if (share >= FOCUS_READY) {
+        const b = el("button", { type: "button", class: "linkish" }, "Mix it back in →");
+        b.onclick = () => setFocus("mixed");
+        bits.push(" · ", el("strong", { class: "ready", text: "✓ Ready to mix" }), " ", b);
+      } else bits.push(" · ready to mix at " + Math.round(FOCUS_READY * 100) + "%");
+      status.replaceChildren(...bits);
+      status.hidden = false;
+    }
+    return { node, update };
+  }
   const parseParts = (p) => !p ? [] : p.split("|").map((seg) => {
     const [text, rawType = "stem", meaning = ""] = seg.split(":");
     const key = rawType.endsWith("!");
@@ -659,7 +728,7 @@
   }
 
   const articles = Trainer({
-    id: "articles", bucket: "stats", title: "Articles", unit: "words", topics: true,
+    id: "articles", bucket: "stats", title: "Articles", unit: "words", topics: true, focus: true,
     keysHint: "Keys: 1 = der, 2 = die, 3 = das, S = listen, Enter = next.",
     items: topicWords,
     key: (w) => w.w,
@@ -1089,7 +1158,7 @@
     store[bucketName][w.w] = st; save();
   }
   const nomen = Trainer({
-    id: "nomen", bucket: "nstats", title: "Nomen", unit: "nouns", topics: true,
+    id: "nomen", bucket: "nstats", title: "Nomen", unit: "nouns", topics: true, focus: true,
     keysHint: "Keys: 1–3 pick (or type the plural and press Enter), S = listen, Enter = next.",
     items: pluralItems,
     key: (w) => w.w,
